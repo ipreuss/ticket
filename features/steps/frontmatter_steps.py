@@ -48,6 +48,19 @@ def step_no_final_newline(context, ticket_id):
     write_ticket(context, ticket_id, context.text.encode())
 
 
+@given(r'ticket file "(?P<ticket_id>[^"]+)" has the byte 0xE9 for each "(?P<char>.)"')
+def step_invalid_utf8(context, ticket_id, char):
+    path = ticket_file(context, ticket_id)
+    write_ticket(context, ticket_id, path.read_bytes().replace(char.encode(), b'\xe9'))
+
+
+@then(r'ticket file "(?P<ticket_id>[^"]+)" with the byte 0xE9 for each "(?P<char>.)" should be exactly')
+def step_exactly_invalid_utf8(context, ticket_id, char):
+    actual = ticket_file(context, ticket_id).read_bytes()
+    expected = (context.text + '\n').encode().replace(char.encode(), b'\xe9')
+    assert actual == expected, f'expected {expected!r}\nactual   {actual!r}'
+
+
 @given(r'ticket file "(?P<ticket_id>[^"]+)" is a symlink')
 def step_symlink(context, ticket_id):
     path = ticket_file(context, ticket_id)
@@ -92,6 +105,11 @@ def step_stderr_contains(context, text):
     assert text in context.stderr, f'missing {text!r} in stderr: {context.stderr!r}'
 
 
+@then(r'stderr should end with "(?P<text>[^"]+)"')
+def step_stderr_ends(context, text):
+    assert context.stderr.rstrip('\n').endswith(text), f'{text!r} is not the end of stderr: {context.stderr!r}'
+
+
 @then(r'stderr should not contain "(?P<text>[^"]+)"')
 def step_stderr_not_contains(context, text):
     assert text not in context.stderr, f'unexpected {text!r} in stderr: {context.stderr!r}'
@@ -123,13 +141,19 @@ def step_mv_corrupts(context, old, new):
     replace_program(context, 'mv', f'''"$real" "$@" || exit
 content=$(cat "$last"; printf x)
 content=${{content%x}}
-printf '%s' "${{content/{shlex.quote(old)}/{shlex.quote(new)}}}" > "$last"
+old={shlex.quote(old)} new={shlex.quote(new)}
+printf '%s' "${{content/$old/$new}}" > "$last"
 echo changed >> "$log"''')
 
 
 @given(r'mv renames and then removes the target')
 def step_mv_removes(context):
     replace_program(context, 'mv', '"$real" "$@" || exit\nrm -f "$last"\necho removed >> "$log"')
+
+
+@given(r'mv renames and then empties the target')
+def step_mv_empties(context):
+    replace_program(context, 'mv', '"$real" "$@" || exit\n: > "$last"\necho emptied >> "$log"')
 
 
 @given(r'mv fails on call (?P<number>\d+)')
@@ -139,9 +163,32 @@ def step_mv_fails(context, number):
 exec "$real" "$@"''')
 
 
+@given(r'sed always fails')
+def step_sed_fails(context):
+    replace_program(context, 'sed', 'exit 9')
+
+
+@given(r'jq is not installed')
+def step_no_jq(context):
+    """PATH holds only what the tool needs, without jq."""
+    bin_dir = Path(context.test_dir) / 'bin'
+    bin_dir.mkdir()
+    for name in ('bash', 'env', 'awk', 'sed', 'grep', 'mv', 'rm', 'cat', 'ls', 'basename', 'dirname'):
+        (bin_dir / name).symlink_to(shutil.which(name))
+    context.only_path = str(bin_dir)
+
+
 @given(r'awk always fails')
 def step_awk_fails(context):
     replace_program(context, 'awk', 'echo call >> "$log"\nexit 9')
+
+
+@given(r'awk fails when it reads a field')
+def step_awk_fails_reading(context):
+    replace_program(context, 'awk', '''case "$*" in
+    *"fm-pass: read"*) echo call >> "$log"; exit 9 ;;
+esac
+exec "$real" "$@"''')
 
 
 @given(r'awk fails when it builds the new content')

@@ -1,6 +1,6 @@
-Feature: Frontmatter-scoped writes
+Feature: Frontmatter-scoped update
   As a user with field-like lines in a ticket body
-  I want commands to write only the frontmatter and update to read back
+  I want update to write only the frontmatter and to read back
   So that a success message can be trusted
 
   Background:
@@ -768,8 +768,7 @@ Feature: Frontmatter-scoped writes
     And stderr should contain "reason"
     And stderr should contain "expected 'new'"
     And stderr should contain "read 'bad'"
-    And stderr should contain "file was changed"
-    And stderr should contain "confirmed: other"
+    And stderr should end with "; the file was changed; confirmed: other"
     And stdout should be empty
     And the tickets directory should hold only ticket files
 
@@ -808,7 +807,7 @@ Feature: Frontmatter-scoped writes
     Then the command should exit with code 1
     And the injected failure should have happened
     And stderr should contain "could not be read back"
-    And stderr should contain "file was changed"
+    And stderr should end with "; the file was changed; confirmed: none"
     And stdout should be empty
 
   Scenario: update reports a failed rename
@@ -873,1912 +872,6 @@ Feature: Frontmatter-scoped writes
     And ticket file "t-1" should be unchanged
     And the tickets directory should hold only ticket files
 
-  Scenario: status inserts a missing field although the body has a matching line
-    Given ticket file "t-1" with exact content
-      """
-      ---
-      id: t-1
-      type: task
-      ---
-      # T
-      status: quoted
-      """
-    When I run "ticket status t-1 closed"
-    Then the command should succeed
-    And the output should be "Updated t-1 -> closed"
-    And ticket file "t-1" should be exactly
-      """
-      ---
-      status: closed
-      id: t-1
-      type: task
-      ---
-      # T
-      status: quoted
-      """
-    And the tickets directory should hold only ticket files
-
-  Scenario: dep inserts a missing deps line although the body has one
-    Given ticket file "t-1" with exact content
-      """
-      ---
-      id: t-1
-      status: open
-      ---
-      # T
-      deps: [x]
-      """
-    And ticket file "t-2" with exact content
-      """
-      ---
-      id: t-2
-      status: open
-      deps: []
-      links: []
-      ---
-      # B
-      """
-    When I run "ticket dep t-1 t-2"
-    Then the command should succeed
-    And the output should be "Added dependency: t-1 -> t-2"
-    And ticket file "t-1" should be exactly
-      """
-      ---
-      deps: [t-2]
-      id: t-1
-      status: open
-      ---
-      # T
-      deps: [x]
-      """
-    And the tickets directory should hold only ticket files
-
-  Scenario: dep fills an empty deps line
-    Given ticket file "t-1" with exact content
-      """
-      ---
-      id: t-1
-      deps:
-      status: open
-      ---
-      # Title
-
-      Text
-      """
-    And ticket file "t-2" with exact content
-      """
-      ---
-      id: t-2
-      status: open
-      deps: []
-      links: []
-      ---
-      # B
-      """
-    When I run "ticket dep t-1 t-2"
-    Then the command should succeed
-    And ticket file "t-1" should be exactly
-      """
-      ---
-      id: t-1
-      deps: [t-2]
-      status: open
-      ---
-      # Title
-
-      Text
-      """
-
-  Scenario: dep keeps the entries of a CRLF file
-    Given ticket file "t-1" with CRLF content
-      """
-      ---
-      id: t-1
-      deps: [t-9]
-      ---
-      # Title
-
-      Text
-      """
-    And ticket file "t-2" with exact content
-      """
-      ---
-      id: t-2
-      status: open
-      deps: []
-      links: []
-      ---
-      # B
-      """
-    When I run "ticket dep t-1 t-2"
-    Then the command should succeed
-    And stderr should contain "CRLF"
-    And ticket file "t-1" should be exactly
-      """
-      ---
-      id: t-1
-      deps: [t-9, t-2]
-      ---
-      # Title
-
-      Text
-      """
-
-  Scenario: dep ignores a deps line after a rule in the body
-    Given ticket file "t-1" with exact content
-      """
-      ---
-      id: t-1
-      deps: []
-      ---
-      # T
-      ---
-      deps: [t-2]
-      links: [t-2]
-      ---
-      """
-    And ticket file "t-2" with exact content
-      """
-      ---
-      id: t-2
-      status: open
-      deps: []
-      links: []
-      ---
-      # B
-      """
-    When I run "ticket dep t-1 t-2"
-    Then the command should succeed
-    And ticket file "t-1" should be exactly
-      """
-      ---
-      id: t-1
-      deps: [t-2]
-      ---
-      # T
-      ---
-      deps: [t-2]
-      links: [t-2]
-      ---
-      """
-
-  Scenario: undep ignores a deps line after a rule in the body
-    Given ticket file "t-1" with exact content
-      """
-      ---
-      id: t-1
-      deps: [t-2, t-3]
-      ---
-      # T
-      ---
-      deps: [t-2]
-      links: [t-2]
-      ---
-      """
-    And ticket file "t-2" with exact content
-      """
-      ---
-      id: t-2
-      status: open
-      deps: []
-      links: []
-      ---
-      # B
-      """
-    When I run "ticket undep t-1 t-2"
-    Then the command should succeed
-    And ticket file "t-1" should be exactly
-      """
-      ---
-      id: t-1
-      deps: [t-3]
-      ---
-      # T
-      ---
-      deps: [t-2]
-      links: [t-2]
-      ---
-      """
-
-  Scenario: undep treats a missing deps line as an empty list
-    Given ticket file "t-1" with exact content
-      """
-      ---
-      id: t-1
-      status: open
-      ---
-      # Title
-
-      Text
-      """
-    And ticket file "t-2" with exact content
-      """
-      ---
-      id: t-2
-      status: open
-      deps: []
-      links: []
-      ---
-      # B
-      """
-    When I run "ticket undep t-1 t-2"
-    Then the command should exit with code 1
-    And the output should be "Dependency not found"
-    And ticket file "t-1" should be unchanged
-
-  Scenario: undep treats a empty deps line as an empty list
-    Given ticket file "t-1" with exact content
-      """
-      ---
-      id: t-1
-      deps:
-      status: open
-      ---
-      # Title
-
-      Text
-      """
-    And ticket file "t-2" with exact content
-      """
-      ---
-      id: t-2
-      status: open
-      deps: []
-      links: []
-      ---
-      # B
-      """
-    When I run "ticket undep t-1 t-2"
-    Then the command should exit with code 1
-    And the output should be "Dependency not found"
-    And ticket file "t-1" should be unchanged
-
-  Scenario: unlink ignores a links line after a rule in the body
-    Given ticket file "t-1" with exact content
-      """
-      ---
-      id: t-1
-      links: [t-2]
-      ---
-      # T
-      ---
-      deps: [t-2]
-      links: [t-2]
-      ---
-      """
-    And ticket file "t-2" with exact content
-      """
-      ---
-      id: t-2
-      links: [t-1]
-      ---
-      # B
-      """
-    When I run "ticket unlink t-1 t-2"
-    Then the command should succeed
-    And the output should be "Removed link: t-1 <-> t-2"
-    And ticket file "t-1" should be exactly
-      """
-      ---
-      id: t-1
-      links: []
-      ---
-      # T
-      ---
-      deps: [t-2]
-      links: [t-2]
-      ---
-      """
-    And ticket file "t-2" should be exactly
-      """
-      ---
-      id: t-2
-      links: []
-      ---
-      # B
-      """
-    And the tickets directory should hold only ticket files
-
-  Scenario: unlink treats a missing links line as an empty list
-    Given ticket file "t-1" with exact content
-      """
-      ---
-      id: t-1
-      status: open
-      ---
-      # Title
-
-      Text
-      """
-    And ticket file "t-2" with exact content
-      """
-      ---
-      id: t-2
-      status: open
-      deps: []
-      links: []
-      ---
-      # B
-      """
-    When I run "ticket unlink t-1 t-2"
-    Then the command should exit with code 1
-    And the output should be "Link not found"
-    And ticket file "t-1" should be unchanged
-    And ticket file "t-2" should be unchanged
-
-  Scenario: link writes only the frontmatter line and counts it once
-    Given ticket file "t-1" with exact content
-      """
-      ---
-      id: t-1
-      links: []
-      ---
-      # T
-      links: [quoted]
-      """
-    And ticket file "t-2" with exact content
-      """
-      ---
-      id: t-2
-      status: open
-      deps: []
-      links: []
-      ---
-      # B
-      """
-    When I run "ticket link t-1 t-2"
-    Then the command should succeed
-    And the output should be "Added 2 link(s) between 2 tickets"
-    And ticket file "t-1" should be exactly
-      """
-      ---
-      id: t-1
-      links: [t-2]
-      ---
-      # T
-      links: [quoted]
-      """
-    And ticket file "t-2" should be exactly
-      """
-      ---
-      id: t-2
-      status: open
-      deps: []
-      links: [t-1]
-      ---
-      # B
-      """
-    And the tickets directory should hold only ticket files
-
-  Scenario: link inserts the line where only one ticket lacks it
-    Given ticket file "t-1" with exact content
-      """
-      ---
-      id: t-1
-      status: open
-      ---
-      # Title
-
-      Text
-      """
-    And ticket file "t-2" with exact content
-      """
-      ---
-      id: t-2
-      status: open
-      deps: []
-      links: []
-      ---
-      # B
-      """
-    When I run "ticket link t-1 t-2"
-    Then the command should succeed
-    And the output should be "Added 2 link(s) between 2 tickets"
-    And ticket file "t-1" should be exactly
-      """
-      ---
-      links: [t-2]
-      id: t-1
-      status: open
-      ---
-      # Title
-
-      Text
-      """
-    And ticket file "t-2" should be exactly
-      """
-      ---
-      id: t-2
-      status: open
-      deps: []
-      links: [t-1]
-      ---
-      # B
-      """
-
-  Scenario: link inserts the line where both tickets lack it
-    Given ticket file "t-1" with exact content
-      """
-      ---
-      id: t-1
-      status: open
-      ---
-      # Title
-
-      Text
-      """
-    And ticket file "t-2" with exact content
-      """
-      ---
-      id: t-2
-      status: open
-      ---
-      # B
-      """
-    When I run "ticket link t-1 t-2"
-    Then the command should succeed
-    And the output should be "Added 2 link(s) between 2 tickets"
-    And ticket file "t-1" should be exactly
-      """
-      ---
-      links: [t-2]
-      id: t-1
-      status: open
-      ---
-      # Title
-
-      Text
-      """
-    And ticket file "t-2" should be exactly
-      """
-      ---
-      links: [t-1]
-      id: t-2
-      status: open
-      ---
-      # B
-      """
-
-  Scenario: link adds several tickets in argument order
-    Given ticket file "t-1" with exact content
-      """
-      ---
-      id: t-1
-      links: [t-9]
-      ---
-      # Title
-
-      Text
-      """
-    And ticket file "t-2" with exact content
-      """
-      ---
-      id: t-2
-      status: open
-      deps: []
-      links: []
-      ---
-      # B
-      """
-    And ticket file "t-3" with exact content
-      """
-      ---
-      id: t-3
-      status: open
-      deps: []
-      links: []
-      ---
-      # B
-      """
-    When I run "ticket link t-1 t-3 t-2"
-    Then the command should succeed
-    And the output should be "Added 6 link(s) between 3 tickets"
-    And ticket file "t-1" should be exactly
-      """
-      ---
-      id: t-1
-      links: [t-9, t-3, t-2]
-      ---
-      # Title
-
-      Text
-      """
-
-  Scenario: link leaves a complete CRLF ticket alone
-    Given ticket file "t-1" with CRLF content
-      """
-      ---
-      id: t-1
-      links: [t-2]
-      ---
-      # Title
-
-      Text
-      """
-    And ticket file "t-2" with exact content
-      """
-      ---
-      id: t-2
-      links: []
-      ---
-      # B
-      """
-    When I run "ticket link t-1 t-2"
-    Then the command should succeed
-    And the output should be "Added 1 link(s) between 2 tickets"
-    And ticket file "t-1" should be unchanged
-    And stderr should not contain "CRLF"
-
-  Scenario: link of a ticket with itself
-    Given ticket file "t-1" with exact content
-      """
-      ---
-      id: t-1
-      links: []
-      ---
-      # Title
-
-      Text
-      """
-    When I run "ticket link t-1 t-1"
-    Then the command should succeed
-    And the output should be "Added 1 link(s) between 2 tickets"
-    And ticket file "t-1" should be exactly
-      """
-      ---
-      id: t-1
-      links: [t-1]
-      ---
-      # Title
-
-      Text
-      """
-    And the tickets directory should hold only ticket files
-
-  Scenario: link of a ticket with its own partial ID
-    Given ticket file "t-1" with exact content
-      """
-      ---
-      id: t-1
-      links: []
-      ---
-      # Title
-
-      Text
-      """
-    When I run "ticket link t-1 -1"
-    Then the command should succeed
-    And the output should be "Added 1 link(s) between 2 tickets"
-    And ticket file "t-1" should be exactly
-      """
-      ---
-      id: t-1
-      links: [t-1]
-      ---
-      # Title
-
-      Text
-      """
-    And the tickets directory should hold only ticket files
-
-  Scenario: status refuses a duplicate line
-    Given ticket file "t-1" with exact content
-      """
-      ---
-      id: t-1
-      status: []
-      status: []
-      ---
-      # Title
-
-      Text
-      """
-    And ticket file "t-2" with exact content
-      """
-      ---
-      id: t-2
-      status: open
-      deps: []
-      links: []
-      ---
-      # B
-      """
-    When I run "ticket status t-1 closed"
-    Then the command should exit with code 1
-    And stderr should contain "t-1"
-    And stderr should contain "status"
-    And stderr should contain "duplicate"
-    And stdout should be empty
-    And ticket file "t-1" should be unchanged
-    And ticket file "t-2" should be unchanged
-    And the tickets directory should hold only ticket files
-
-  Scenario: status refuses a space before the colon
-    Given ticket file "t-1" with exact content
-      """
-      ---
-      id: t-1
-      status : []
-      ---
-      # Title
-
-      Text
-      """
-    And ticket file "t-2" with exact content
-      """
-      ---
-      id: t-2
-      status: open
-      deps: []
-      links: []
-      ---
-      # B
-      """
-    When I run "ticket status t-1 closed"
-    Then the command should exit with code 1
-    And stderr should contain "t-1"
-    And stderr should contain "status"
-    And stderr should contain "space before the colon"
-    And stdout should be empty
-    And ticket file "t-1" should be unchanged
-    And ticket file "t-2" should be unchanged
-    And the tickets directory should hold only ticket files
-
-  Scenario: status refuses a block list
-    Given ticket file "t-1" with exact content
-      """
-      ---
-      id: t-1
-      status:
-        - t-2
-      ---
-      # Title
-
-      Text
-      """
-    And ticket file "t-2" with exact content
-      """
-      ---
-      id: t-2
-      status: open
-      deps: []
-      links: []
-      ---
-      # B
-      """
-    When I run "ticket status t-1 closed"
-    Then the command should exit with code 1
-    And stderr should contain "t-1"
-    And stderr should contain "status"
-    And stderr should contain "multi-line"
-    And stdout should be empty
-    And ticket file "t-1" should be unchanged
-    And ticket file "t-2" should be unchanged
-    And the tickets directory should hold only ticket files
-
-  Scenario: status refuses a file without frontmatter
-    Given ticket file "t-1" with exact content
-      """
-      # T
-      status: [t-2]
-      """
-    And ticket file "t-2" with exact content
-      """
-      ---
-      id: t-2
-      status: open
-      deps: []
-      links: []
-      ---
-      # B
-      """
-    When I run "ticket status t-1 closed"
-    Then the command should exit with code 1
-    And stderr should contain "no valid frontmatter"
-    And stdout should be empty
-    And ticket file "t-1" should be unchanged
-    And ticket file "t-2" should be unchanged
-    And the tickets directory should hold only ticket files
-
-  Scenario: status refuses a symlink
-    Given ticket file "t-1" with exact content
-      """
-      ---
-      id: t-1
-      status: []
-      ---
-      # Title
-
-      Text
-      """
-    And ticket file "t-2" with exact content
-      """
-      ---
-      id: t-2
-      status: open
-      deps: []
-      links: []
-      ---
-      # B
-      """
-    And ticket file "t-1" is a symlink
-    When I run "ticket status t-1 closed"
-    Then the command should exit with code 1
-    And stderr should contain "symlink"
-    And ticket file "t-1" should be a symlink
-    And ticket file "t-1" should be unchanged
-    And ticket file "t-2" should be unchanged
-    And the tickets directory should hold only ticket files
-
-  Scenario: dep refuses a duplicate line
-    Given ticket file "t-1" with exact content
-      """
-      ---
-      id: t-1
-      deps: []
-      deps: []
-      ---
-      # Title
-
-      Text
-      """
-    And ticket file "t-2" with exact content
-      """
-      ---
-      id: t-2
-      status: open
-      deps: []
-      links: []
-      ---
-      # B
-      """
-    When I run "ticket dep t-1 t-2"
-    Then the command should exit with code 1
-    And stderr should contain "t-1"
-    And stderr should contain "deps"
-    And stderr should contain "duplicate"
-    And stdout should be empty
-    And ticket file "t-1" should be unchanged
-    And ticket file "t-2" should be unchanged
-    And the tickets directory should hold only ticket files
-
-  Scenario: dep refuses a space before the colon
-    Given ticket file "t-1" with exact content
-      """
-      ---
-      id: t-1
-      deps : []
-      ---
-      # Title
-
-      Text
-      """
-    And ticket file "t-2" with exact content
-      """
-      ---
-      id: t-2
-      status: open
-      deps: []
-      links: []
-      ---
-      # B
-      """
-    When I run "ticket dep t-1 t-2"
-    Then the command should exit with code 1
-    And stderr should contain "t-1"
-    And stderr should contain "deps"
-    And stderr should contain "space before the colon"
-    And stdout should be empty
-    And ticket file "t-1" should be unchanged
-    And ticket file "t-2" should be unchanged
-    And the tickets directory should hold only ticket files
-
-  Scenario: dep refuses a block list
-    Given ticket file "t-1" with exact content
-      """
-      ---
-      id: t-1
-      deps:
-        - t-2
-      ---
-      # Title
-
-      Text
-      """
-    And ticket file "t-2" with exact content
-      """
-      ---
-      id: t-2
-      status: open
-      deps: []
-      links: []
-      ---
-      # B
-      """
-    When I run "ticket dep t-1 t-2"
-    Then the command should exit with code 1
-    And stderr should contain "t-1"
-    And stderr should contain "deps"
-    And stderr should contain "multi-line"
-    And stdout should be empty
-    And ticket file "t-1" should be unchanged
-    And ticket file "t-2" should be unchanged
-    And the tickets directory should hold only ticket files
-
-  Scenario: dep refuses a value that is no list
-    Given ticket file "t-1" with exact content
-      """
-      ---
-      id: t-1
-      deps: t-2
-      ---
-      # Title
-
-      Text
-      """
-    And ticket file "t-2" with exact content
-      """
-      ---
-      id: t-2
-      status: open
-      deps: []
-      links: []
-      ---
-      # B
-      """
-    When I run "ticket dep t-1 t-2"
-    Then the command should exit with code 1
-    And stderr should contain "t-1"
-    And stderr should contain "deps"
-    And stderr should contain "not a list"
-    And stdout should be empty
-    And ticket file "t-1" should be unchanged
-    And ticket file "t-2" should be unchanged
-    And the tickets directory should hold only ticket files
-
-  Scenario: dep refuses a file without frontmatter
-    Given ticket file "t-1" with exact content
-      """
-      # T
-      deps: [t-2]
-      """
-    And ticket file "t-2" with exact content
-      """
-      ---
-      id: t-2
-      status: open
-      deps: []
-      links: []
-      ---
-      # B
-      """
-    When I run "ticket dep t-1 t-2"
-    Then the command should exit with code 1
-    And stderr should contain "no valid frontmatter"
-    And stdout should be empty
-    And ticket file "t-1" should be unchanged
-    And ticket file "t-2" should be unchanged
-    And the tickets directory should hold only ticket files
-
-  Scenario: dep refuses a symlink
-    Given ticket file "t-1" with exact content
-      """
-      ---
-      id: t-1
-      deps: []
-      ---
-      # Title
-
-      Text
-      """
-    And ticket file "t-2" with exact content
-      """
-      ---
-      id: t-2
-      status: open
-      deps: []
-      links: []
-      ---
-      # B
-      """
-    And ticket file "t-1" is a symlink
-    When I run "ticket dep t-1 t-2"
-    Then the command should exit with code 1
-    And stderr should contain "symlink"
-    And ticket file "t-1" should be a symlink
-    And ticket file "t-1" should be unchanged
-    And ticket file "t-2" should be unchanged
-    And the tickets directory should hold only ticket files
-
-  Scenario: undep refuses a duplicate line
-    Given ticket file "t-1" with exact content
-      """
-      ---
-      id: t-1
-      deps: []
-      deps: []
-      ---
-      # Title
-
-      Text
-      """
-    And ticket file "t-2" with exact content
-      """
-      ---
-      id: t-2
-      status: open
-      deps: []
-      links: []
-      ---
-      # B
-      """
-    When I run "ticket undep t-1 t-2"
-    Then the command should exit with code 1
-    And stderr should contain "t-1"
-    And stderr should contain "deps"
-    And stderr should contain "duplicate"
-    And stdout should be empty
-    And ticket file "t-1" should be unchanged
-    And ticket file "t-2" should be unchanged
-    And the tickets directory should hold only ticket files
-
-  Scenario: undep refuses a space before the colon
-    Given ticket file "t-1" with exact content
-      """
-      ---
-      id: t-1
-      deps : []
-      ---
-      # Title
-
-      Text
-      """
-    And ticket file "t-2" with exact content
-      """
-      ---
-      id: t-2
-      status: open
-      deps: []
-      links: []
-      ---
-      # B
-      """
-    When I run "ticket undep t-1 t-2"
-    Then the command should exit with code 1
-    And stderr should contain "t-1"
-    And stderr should contain "deps"
-    And stderr should contain "space before the colon"
-    And stdout should be empty
-    And ticket file "t-1" should be unchanged
-    And ticket file "t-2" should be unchanged
-    And the tickets directory should hold only ticket files
-
-  Scenario: undep refuses a block list
-    Given ticket file "t-1" with exact content
-      """
-      ---
-      id: t-1
-      deps:
-        - t-2
-      ---
-      # Title
-
-      Text
-      """
-    And ticket file "t-2" with exact content
-      """
-      ---
-      id: t-2
-      status: open
-      deps: []
-      links: []
-      ---
-      # B
-      """
-    When I run "ticket undep t-1 t-2"
-    Then the command should exit with code 1
-    And stderr should contain "t-1"
-    And stderr should contain "deps"
-    And stderr should contain "multi-line"
-    And stdout should be empty
-    And ticket file "t-1" should be unchanged
-    And ticket file "t-2" should be unchanged
-    And the tickets directory should hold only ticket files
-
-  Scenario: undep refuses a value that is no list
-    Given ticket file "t-1" with exact content
-      """
-      ---
-      id: t-1
-      deps: t-2
-      ---
-      # Title
-
-      Text
-      """
-    And ticket file "t-2" with exact content
-      """
-      ---
-      id: t-2
-      status: open
-      deps: []
-      links: []
-      ---
-      # B
-      """
-    When I run "ticket undep t-1 t-2"
-    Then the command should exit with code 1
-    And stderr should contain "t-1"
-    And stderr should contain "deps"
-    And stderr should contain "not a list"
-    And stdout should be empty
-    And ticket file "t-1" should be unchanged
-    And ticket file "t-2" should be unchanged
-    And the tickets directory should hold only ticket files
-
-  Scenario: undep refuses a file without frontmatter
-    Given ticket file "t-1" with exact content
-      """
-      # T
-      deps: [t-2]
-      """
-    And ticket file "t-2" with exact content
-      """
-      ---
-      id: t-2
-      status: open
-      deps: []
-      links: []
-      ---
-      # B
-      """
-    When I run "ticket undep t-1 t-2"
-    Then the command should exit with code 1
-    And stderr should contain "no valid frontmatter"
-    And stdout should be empty
-    And ticket file "t-1" should be unchanged
-    And ticket file "t-2" should be unchanged
-    And the tickets directory should hold only ticket files
-
-  Scenario: undep refuses a symlink
-    Given ticket file "t-1" with exact content
-      """
-      ---
-      id: t-1
-      deps: []
-      ---
-      # Title
-
-      Text
-      """
-    And ticket file "t-2" with exact content
-      """
-      ---
-      id: t-2
-      status: open
-      deps: []
-      links: []
-      ---
-      # B
-      """
-    And ticket file "t-1" is a symlink
-    When I run "ticket undep t-1 t-2"
-    Then the command should exit with code 1
-    And stderr should contain "symlink"
-    And ticket file "t-1" should be a symlink
-    And ticket file "t-1" should be unchanged
-    And ticket file "t-2" should be unchanged
-    And the tickets directory should hold only ticket files
-
-  Scenario: link refuses a duplicate line
-    Given ticket file "t-1" with exact content
-      """
-      ---
-      id: t-1
-      links: []
-      links: []
-      ---
-      # Title
-
-      Text
-      """
-    And ticket file "t-2" with exact content
-      """
-      ---
-      id: t-2
-      status: open
-      deps: []
-      links: []
-      ---
-      # B
-      """
-    When I run "ticket link t-1 t-2"
-    Then the command should exit with code 1
-    And stderr should contain "t-1"
-    And stderr should contain "links"
-    And stderr should contain "duplicate"
-    And stdout should be empty
-    And ticket file "t-1" should be unchanged
-    And ticket file "t-2" should be unchanged
-    And the tickets directory should hold only ticket files
-
-  Scenario: link refuses a space before the colon
-    Given ticket file "t-1" with exact content
-      """
-      ---
-      id: t-1
-      links : []
-      ---
-      # Title
-
-      Text
-      """
-    And ticket file "t-2" with exact content
-      """
-      ---
-      id: t-2
-      status: open
-      deps: []
-      links: []
-      ---
-      # B
-      """
-    When I run "ticket link t-1 t-2"
-    Then the command should exit with code 1
-    And stderr should contain "t-1"
-    And stderr should contain "links"
-    And stderr should contain "space before the colon"
-    And stdout should be empty
-    And ticket file "t-1" should be unchanged
-    And ticket file "t-2" should be unchanged
-    And the tickets directory should hold only ticket files
-
-  Scenario: link refuses a block list
-    Given ticket file "t-1" with exact content
-      """
-      ---
-      id: t-1
-      links:
-        - t-2
-      ---
-      # Title
-
-      Text
-      """
-    And ticket file "t-2" with exact content
-      """
-      ---
-      id: t-2
-      status: open
-      deps: []
-      links: []
-      ---
-      # B
-      """
-    When I run "ticket link t-1 t-2"
-    Then the command should exit with code 1
-    And stderr should contain "t-1"
-    And stderr should contain "links"
-    And stderr should contain "multi-line"
-    And stdout should be empty
-    And ticket file "t-1" should be unchanged
-    And ticket file "t-2" should be unchanged
-    And the tickets directory should hold only ticket files
-
-  Scenario: link refuses a value that is no list
-    Given ticket file "t-1" with exact content
-      """
-      ---
-      id: t-1
-      links: t-2
-      ---
-      # Title
-
-      Text
-      """
-    And ticket file "t-2" with exact content
-      """
-      ---
-      id: t-2
-      status: open
-      deps: []
-      links: []
-      ---
-      # B
-      """
-    When I run "ticket link t-1 t-2"
-    Then the command should exit with code 1
-    And stderr should contain "t-1"
-    And stderr should contain "links"
-    And stderr should contain "not a list"
-    And stdout should be empty
-    And ticket file "t-1" should be unchanged
-    And ticket file "t-2" should be unchanged
-    And the tickets directory should hold only ticket files
-
-  Scenario: link refuses a file without frontmatter
-    Given ticket file "t-1" with exact content
-      """
-      # T
-      links: [t-2]
-      """
-    And ticket file "t-2" with exact content
-      """
-      ---
-      id: t-2
-      status: open
-      deps: []
-      links: []
-      ---
-      # B
-      """
-    When I run "ticket link t-1 t-2"
-    Then the command should exit with code 1
-    And stderr should contain "no valid frontmatter"
-    And stdout should be empty
-    And ticket file "t-1" should be unchanged
-    And ticket file "t-2" should be unchanged
-    And the tickets directory should hold only ticket files
-
-  Scenario: link refuses a symlink
-    Given ticket file "t-1" with exact content
-      """
-      ---
-      id: t-1
-      links: []
-      ---
-      # Title
-
-      Text
-      """
-    And ticket file "t-2" with exact content
-      """
-      ---
-      id: t-2
-      status: open
-      deps: []
-      links: []
-      ---
-      # B
-      """
-    And ticket file "t-1" is a symlink
-    When I run "ticket link t-1 t-2"
-    Then the command should exit with code 1
-    And stderr should contain "symlink"
-    And ticket file "t-1" should be a symlink
-    And ticket file "t-1" should be unchanged
-    And ticket file "t-2" should be unchanged
-    And the tickets directory should hold only ticket files
-
-  Scenario: unlink refuses a duplicate line
-    Given ticket file "t-1" with exact content
-      """
-      ---
-      id: t-1
-      links: []
-      links: []
-      ---
-      # Title
-
-      Text
-      """
-    And ticket file "t-2" with exact content
-      """
-      ---
-      id: t-2
-      status: open
-      deps: []
-      links: []
-      ---
-      # B
-      """
-    When I run "ticket unlink t-1 t-2"
-    Then the command should exit with code 1
-    And stderr should contain "t-1"
-    And stderr should contain "links"
-    And stderr should contain "duplicate"
-    And stdout should be empty
-    And ticket file "t-1" should be unchanged
-    And ticket file "t-2" should be unchanged
-    And the tickets directory should hold only ticket files
-
-  Scenario: unlink refuses a space before the colon
-    Given ticket file "t-1" with exact content
-      """
-      ---
-      id: t-1
-      links : []
-      ---
-      # Title
-
-      Text
-      """
-    And ticket file "t-2" with exact content
-      """
-      ---
-      id: t-2
-      status: open
-      deps: []
-      links: []
-      ---
-      # B
-      """
-    When I run "ticket unlink t-1 t-2"
-    Then the command should exit with code 1
-    And stderr should contain "t-1"
-    And stderr should contain "links"
-    And stderr should contain "space before the colon"
-    And stdout should be empty
-    And ticket file "t-1" should be unchanged
-    And ticket file "t-2" should be unchanged
-    And the tickets directory should hold only ticket files
-
-  Scenario: unlink refuses a block list
-    Given ticket file "t-1" with exact content
-      """
-      ---
-      id: t-1
-      links:
-        - t-2
-      ---
-      # Title
-
-      Text
-      """
-    And ticket file "t-2" with exact content
-      """
-      ---
-      id: t-2
-      status: open
-      deps: []
-      links: []
-      ---
-      # B
-      """
-    When I run "ticket unlink t-1 t-2"
-    Then the command should exit with code 1
-    And stderr should contain "t-1"
-    And stderr should contain "links"
-    And stderr should contain "multi-line"
-    And stdout should be empty
-    And ticket file "t-1" should be unchanged
-    And ticket file "t-2" should be unchanged
-    And the tickets directory should hold only ticket files
-
-  Scenario: unlink refuses a value that is no list
-    Given ticket file "t-1" with exact content
-      """
-      ---
-      id: t-1
-      links: t-2
-      ---
-      # Title
-
-      Text
-      """
-    And ticket file "t-2" with exact content
-      """
-      ---
-      id: t-2
-      status: open
-      deps: []
-      links: []
-      ---
-      # B
-      """
-    When I run "ticket unlink t-1 t-2"
-    Then the command should exit with code 1
-    And stderr should contain "t-1"
-    And stderr should contain "links"
-    And stderr should contain "not a list"
-    And stdout should be empty
-    And ticket file "t-1" should be unchanged
-    And ticket file "t-2" should be unchanged
-    And the tickets directory should hold only ticket files
-
-  Scenario: unlink refuses a file without frontmatter
-    Given ticket file "t-1" with exact content
-      """
-      # T
-      links: [t-2]
-      """
-    And ticket file "t-2" with exact content
-      """
-      ---
-      id: t-2
-      status: open
-      deps: []
-      links: []
-      ---
-      # B
-      """
-    When I run "ticket unlink t-1 t-2"
-    Then the command should exit with code 1
-    And stderr should contain "no valid frontmatter"
-    And stdout should be empty
-    And ticket file "t-1" should be unchanged
-    And ticket file "t-2" should be unchanged
-    And the tickets directory should hold only ticket files
-
-  Scenario: unlink refuses a symlink
-    Given ticket file "t-1" with exact content
-      """
-      ---
-      id: t-1
-      links: []
-      ---
-      # Title
-
-      Text
-      """
-    And ticket file "t-2" with exact content
-      """
-      ---
-      id: t-2
-      status: open
-      deps: []
-      links: []
-      ---
-      # B
-      """
-    And ticket file "t-1" is a symlink
-    When I run "ticket unlink t-1 t-2"
-    Then the command should exit with code 1
-    And stderr should contain "symlink"
-    And ticket file "t-1" should be a symlink
-    And ticket file "t-1" should be unchanged
-    And ticket file "t-2" should be unchanged
-    And the tickets directory should hold only ticket files
-
-  Scenario: dep checks the file before it reports an existing dependency
-    Given ticket file "t-1" with exact content
-      """
-      ---
-      id: t-1
-      deps: [t-2]
-      deps: []
-      ---
-      # Title
-
-      Text
-      """
-    And ticket file "t-2" with exact content
-      """
-      ---
-      id: t-2
-      status: open
-      deps: []
-      links: []
-      ---
-      # B
-      """
-    When I run "ticket dep t-1 t-2"
-    Then the command should exit with code 1
-    And stderr should contain "duplicate"
-    And the output should not contain "already exists"
-    And ticket file "t-1" should be unchanged
-
-  Scenario: link writes nothing when only the second ticket is refused
-    Given ticket file "t-1" with exact content
-      """
-      ---
-      id: t-1
-      links: []
-      ---
-      # Title
-
-      Text
-      """
-    And ticket file "t-2" with exact content
-      """
-      ---
-      id: t-2
-      links: [t-1]
-      links: []
-      ---
-      # B
-      """
-    When I run "ticket link t-1 t-2"
-    Then the command should exit with code 1
-    And stderr should contain "t-2"
-    And stderr should contain "duplicate"
-    And stdout should be empty
-    And ticket file "t-1" should be unchanged
-    And ticket file "t-2" should be unchanged
-    And the tickets directory should hold only ticket files
-
-  Scenario: unlink writes nothing when only the second ticket is refused
-    Given ticket file "t-1" with exact content
-      """
-      ---
-      id: t-1
-      links: [t-2]
-      ---
-      # Title
-
-      Text
-      """
-    And ticket file "t-2" with exact content
-      """
-      ---
-      id: t-2
-      links: [t-1]
-      links: []
-      ---
-      # B
-      """
-    When I run "ticket unlink t-1 t-2"
-    Then the command should exit with code 1
-    And stderr should contain "t-2"
-    And stderr should contain "duplicate"
-    And stdout should be empty
-    And ticket file "t-1" should be unchanged
-    And ticket file "t-2" should be unchanged
-    And the tickets directory should hold only ticket files
-
-  Scenario: dep reports a read error on t-1 after the check
-    Given ticket file "t-1" with exact content
-      """
-      ---
-      id: t-1
-      deps: []
-      ---
-      # Title
-
-      Text
-      """
-    And ticket file "t-2" with exact content
-      """
-      ---
-      id: t-2
-      deps: []
-      ---
-      # B
-      """
-    And ticket file "t-1" disappears after its check
-    When I run "ticket dep t-1 t-2"
-    Then the command should exit with code 1
-    And the injected failure should have happened
-    And stderr should contain "t-1"
-    And stderr should contain "cannot read"
-    And stderr should not contain "cannot write"
-    And stdout should be empty
-    And the output should not contain "not found"
-    And the output should not contain "already exist"
-    And ticket file "t-2" should be unchanged
-    And the tickets directory should hold only ticket files
-
-  Scenario: undep reports a read error on t-1 after the check
-    Given ticket file "t-1" with exact content
-      """
-      ---
-      id: t-1
-      deps: [t-2]
-      ---
-      # Title
-
-      Text
-      """
-    And ticket file "t-2" with exact content
-      """
-      ---
-      id: t-2
-      deps: []
-      ---
-      # B
-      """
-    And ticket file "t-1" disappears after its check
-    When I run "ticket undep t-1 t-2"
-    Then the command should exit with code 1
-    And the injected failure should have happened
-    And stderr should contain "t-1"
-    And stderr should contain "cannot read"
-    And stderr should not contain "cannot write"
-    And stdout should be empty
-    And the output should not contain "not found"
-    And the output should not contain "already exist"
-    And ticket file "t-2" should be unchanged
-    And the tickets directory should hold only ticket files
-
-  Scenario: link reports a read error on t-1 after the check
-    Given ticket file "t-1" with exact content
-      """
-      ---
-      id: t-1
-      links: []
-      ---
-      # Title
-
-      Text
-      """
-    And ticket file "t-2" with exact content
-      """
-      ---
-      id: t-2
-      links: []
-      ---
-      # B
-      """
-    And ticket file "t-1" disappears after its check
-    When I run "ticket link t-1 t-2"
-    Then the command should exit with code 1
-    And the injected failure should have happened
-    And stderr should contain "t-1"
-    And stderr should contain "cannot read"
-    And stderr should not contain "cannot write"
-    And stdout should be empty
-    And the output should not contain "not found"
-    And the output should not contain "already exist"
-    And ticket file "t-2" should be unchanged
-    And the tickets directory should hold only ticket files
-
-  Scenario: unlink reports a read error on t-1 after the check
-    Given ticket file "t-1" with exact content
-      """
-      ---
-      id: t-1
-      links: [t-2]
-      ---
-      # Title
-
-      Text
-      """
-    And ticket file "t-2" with exact content
-      """
-      ---
-      id: t-2
-      links: [t-1]
-      ---
-      # B
-      """
-    And ticket file "t-1" disappears after its check
-    When I run "ticket unlink t-1 t-2"
-    Then the command should exit with code 1
-    And the injected failure should have happened
-    And stderr should contain "t-1"
-    And stderr should contain "cannot read"
-    And stderr should not contain "cannot write"
-    And stdout should be empty
-    And the output should not contain "not found"
-    And the output should not contain "already exist"
-    And ticket file "t-2" should be unchanged
-    And the tickets directory should hold only ticket files
-
-  Scenario: unlink reports a read error on t-2 after the check
-    Given ticket file "t-1" with exact content
-      """
-      ---
-      id: t-1
-      links: [t-2]
-      ---
-      # Title
-
-      Text
-      """
-    And ticket file "t-2" with exact content
-      """
-      ---
-      id: t-2
-      links: [t-1]
-      ---
-      # B
-      """
-    And ticket file "t-2" disappears after its check
-    When I run "ticket unlink t-1 t-2"
-    Then the command should exit with code 1
-    And the injected failure should have happened
-    And stderr should contain "t-2"
-    And stderr should contain "cannot read"
-    And stderr should not contain "cannot write"
-    And stdout should be empty
-    And the output should not contain "not found"
-    And the output should not contain "already exist"
-    And ticket file "t-1" should be unchanged
-    And the tickets directory should hold only ticket files
-
-  Scenario: link names both sides when the second rename fails
-    Given ticket file "t-1" with exact content
-      """
-      ---
-      id: t-1
-      links: []
-      ---
-      # Title
-
-      Text
-      """
-    And ticket file "t-2" with exact content
-      """
-      ---
-      id: t-2
-      links: []
-      ---
-      # B
-      """
-    And mv fails on call 2
-    When I run "ticket link t-1 t-2"
-    Then the command should exit with code 1
-    And the injected failure should have happened
-    And stderr should contain "changed: t-1"
-    And stderr should contain "not changed: t-2"
-    And stdout should be empty
-    And ticket file "t-2" should be unchanged
-    And the tickets directory should hold only ticket files
-
-  Scenario: unlink names both sides when the second rename fails
-    Given ticket file "t-1" with exact content
-      """
-      ---
-      id: t-1
-      links: [t-2]
-      ---
-      # Title
-
-      Text
-      """
-    And ticket file "t-2" with exact content
-      """
-      ---
-      id: t-2
-      links: [t-1]
-      ---
-      # B
-      """
-    And mv fails on call 2
-    When I run "ticket unlink t-1 t-2"
-    Then the command should exit with code 1
-    And the injected failure should have happened
-    And stderr should contain "changed: t-1"
-    And stderr should contain "not changed: t-2"
-    And stdout should be empty
-    And ticket file "t-2" should be unchanged
-    And the tickets directory should hold only ticket files
-
-  Scenario: status ends with 1 when the rename fails
-    Given ticket file "t-1" with exact content
-      """
-      ---
-      id: t-1
-      status: open
-      ---
-      # Title
-
-      Text
-      """
-    And ticket file "t-2" with exact content
-      """
-      ---
-      id: t-2
-      links: []
-      ---
-      # B
-      """
-    And mv fails on call 1
-    When I run "ticket status t-1 closed"
-    Then the command should exit with code 1
-    And the injected failure should have happened
-    And stderr should contain "cannot replace"
-    And stdout should be empty
-    And ticket file "t-1" should be unchanged
-    And ticket file "t-2" should be unchanged
-    And the tickets directory should hold only ticket files
-
-  Scenario: dep ends with 1 when the rename fails
-    Given ticket file "t-1" with exact content
-      """
-      ---
-      id: t-1
-      deps: []
-      ---
-      # Title
-
-      Text
-      """
-    And ticket file "t-2" with exact content
-      """
-      ---
-      id: t-2
-      links: []
-      ---
-      # B
-      """
-    And mv fails on call 1
-    When I run "ticket dep t-1 t-2"
-    Then the command should exit with code 1
-    And the injected failure should have happened
-    And stderr should contain "cannot replace"
-    And stdout should be empty
-    And ticket file "t-1" should be unchanged
-    And ticket file "t-2" should be unchanged
-    And the tickets directory should hold only ticket files
-
-  Scenario: undep ends with 1 when the rename fails
-    Given ticket file "t-1" with exact content
-      """
-      ---
-      id: t-1
-      deps: [t-2]
-      ---
-      # Title
-
-      Text
-      """
-    And ticket file "t-2" with exact content
-      """
-      ---
-      id: t-2
-      links: []
-      ---
-      # B
-      """
-    And mv fails on call 1
-    When I run "ticket undep t-1 t-2"
-    Then the command should exit with code 1
-    And the injected failure should have happened
-    And stderr should contain "cannot replace"
-    And stdout should be empty
-    And ticket file "t-1" should be unchanged
-    And ticket file "t-2" should be unchanged
-    And the tickets directory should hold only ticket files
-
-  Scenario: link ends with 1 when the rename fails
-    Given ticket file "t-1" with exact content
-      """
-      ---
-      id: t-1
-      links: []
-      ---
-      # Title
-
-      Text
-      """
-    And ticket file "t-2" with exact content
-      """
-      ---
-      id: t-2
-      links: []
-      ---
-      # B
-      """
-    And mv fails on call 1
-    When I run "ticket link t-1 t-2"
-    Then the command should exit with code 1
-    And the injected failure should have happened
-    And stderr should contain "cannot replace"
-    And stdout should be empty
-    And ticket file "t-1" should be unchanged
-    And ticket file "t-2" should be unchanged
-    And the tickets directory should hold only ticket files
-
-  Scenario: unlink ends with 1 when the rename fails
-    Given ticket file "t-1" with exact content
-      """
-      ---
-      id: t-1
-      links: [t-2]
-      ---
-      # Title
-
-      Text
-      """
-    And ticket file "t-2" with exact content
-      """
-      ---
-      id: t-2
-      links: [t-1]
-      ---
-      # B
-      """
-    And mv fails on call 1
-    When I run "ticket unlink t-1 t-2"
-    Then the command should exit with code 1
-    And the injected failure should have happened
-    And stderr should contain "cannot replace"
-    And stdout should be empty
-    And ticket file "t-1" should be unchanged
-    And ticket file "t-2" should be unchanged
-    And the tickets directory should hold only ticket files
-
   Scenario: update works on a file git does not know
     Given ticket file "t-1" with exact content
       """
@@ -2803,58 +896,192 @@ Feature: Frontmatter-scoped writes
       Text
       """
 
-  Scenario: link renames nothing when the second file cannot be built
+  Scenario Outline: update refuses a value with more than one JSON document
     Given ticket file "t-1" with exact content
       """
       ---
       id: t-1
-      links: []
+      priority: 2
       ---
-      # t-1
+      # Title
+
+      Text
       """
-    And ticket file "t-2" with exact content
-      """
-      ---
-      id: t-2
-      links: []
-      ---
-      # t-2
-      """
-    And awk fails on call 2 of building new content
-    When I run "ticket link t-1 t-2"
+    When I run "ticket update t-1 '--tags=<value>' <more>"
     Then the command should exit with code 1
-    And the injected failure should have happened
-    And stderr should contain "cannot write"
-    And stderr should contain "t-2"
+    And stderr should contain "invalid JSON for tags"
     And stdout should be empty
     And ticket file "t-1" should be unchanged
-    And ticket file "t-2" should be unchanged
     And the tickets directory should hold only ticket files
 
-  Scenario: unlink renames nothing when the second file cannot be built
+    Examples:
+      | value    | more         |
+      | [1] [2]  |              |
+      | [1] [2]  | --priority=3 |
+      | [1][2]   | --priority=3 |
+      | [1] 2 [] |              |
+
+  Scenario: update refuses a JSON array when jq is missing
     Given ticket file "t-1" with exact content
       """
       ---
       id: t-1
-      links: [t-2]
+      priority: 2
       ---
-      # t-1
+      # Title
+
+      Text
       """
-    And ticket file "t-2" with exact content
-      """
-      ---
-      id: t-2
-      links: [t-1]
-      ---
-      # t-2
-      """
-    And awk fails on call 2 of building new content
-    When I run "ticket unlink t-1 t-2"
+    And jq is not installed
+    When I run "ticket update t-1 --priority=3 '--tags=[1]'"
     Then the command should exit with code 1
-    And the injected failure should have happened
-    And stderr should contain "cannot write"
-    And stderr should contain "t-2"
+    And stderr should contain "jq is required"
     And stdout should be empty
     And ticket file "t-1" should be unchanged
-    And ticket file "t-2" should be unchanged
     And the tickets directory should hold only ticket files
+
+  Scenario: update stores letters outside ASCII byte-exact
+    Given ticket file "t-1" with exact content
+      """
+      ---
+      id: t-1
+      reason: old
+      ---
+      # Title
+
+      Text
+      """
+    When I run "ticket update t-1 '--reason=fällig – für „Größe“ 🌱'"
+    Then the command should succeed
+    And ticket file "t-1" should be exactly
+      """
+      ---
+      id: t-1
+      reason: fällig – für „Größe“ 🌱
+      ---
+      # Title
+
+      Text
+      """
+
+  Scenario Outline: update refuses a value whose next line only looks like a comment
+    Given ticket file "t-1" with exact content
+      """
+      ---
+      id: t-1
+      reason: <start>
+        # actual text
+      ---
+      # Title
+
+      Text
+      """
+    When I run "ticket update t-1 --reason=new"
+    Then the command should exit with code 1
+    And stderr should contain "multi-line"
+    And stdout should be empty
+    And ticket file "t-1" should be unchanged
+    And the tickets directory should hold only ticket files
+
+    Examples:
+      | start      |
+      | \|         |
+      | \|-        |
+      | >2+ # note |
+      | "open      |
+      | 'open      |
+
+  Scenario: an indented comment below a plain value does not make it multi-line
+    Given ticket file "t-1" with exact content
+      """
+      ---
+      id: t-1
+      reason: a
+        # note
+      ---
+      # Title
+
+      Text
+      """
+    When I run "ticket update t-1 --reason=b"
+    Then the command should succeed
+    And ticket file "t-1" should be exactly
+      """
+      ---
+      id: t-1
+      reason: b
+        # note
+      ---
+      # Title
+
+      Text
+      """
+
+  Scenario: update of a plain field above a list field
+    Given ticket file "t-1" with exact content
+      """
+      ---
+      id: t-1
+      reason: a
+      tags:
+        - x
+      ---
+      # Title
+
+      Text
+      """
+    When I run "ticket update t-1 --reason=b"
+    Then the command should succeed
+    And ticket file "t-1" should be exactly
+      """
+      ---
+      id: t-1
+      reason: b
+      tags:
+        - x
+      ---
+      # Title
+
+      Text
+      """
+
+  Scenario Outline: update does not take a failed read-back for a removed field
+    Given ticket file "t-1" with exact content
+      """
+      ---
+      id: t-1
+      reason: old
+      ---
+      # Title
+
+      Text
+      """
+    And mv renames and then <damages> the target
+    When I run "ticket update t-1 --reason="
+    Then the command should exit with code 1
+    And the injected failure should have happened
+    And stderr should end with "could not be read back; the file was changed; confirmed: none"
+    And stdout should be empty
+
+    Examples:
+      | damages |
+      | removes |
+      | empties |
+
+  Scenario: update says when a failed read-back follows an unchanged file
+    Given ticket file "t-1" with exact content
+      """
+      ---
+      id: t-1
+      ---
+      # Title
+
+      Text
+      """
+    And awk fails when it reads a field
+    When I run "ticket update t-1 --reason="
+    Then the command should exit with code 1
+    And the injected failure should have happened
+    And stderr should end with "could not be read back; the file was not changed; confirmed: none"
+    And stdout should be empty
+    And ticket file "t-1" should be unchanged

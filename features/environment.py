@@ -8,6 +8,9 @@ from pathlib import Path
 
 def before_all(context):
     """Set up test environment before all tests."""
+    # An exported TICKETS_DIR would send the scenarios to real tickets
+    os.environ.pop('TICKETS_DIR', None)
+
     # Store the project directory (where the ticket script lives)
     context.project_dir = Path(__file__).parent.parent.resolve()
 

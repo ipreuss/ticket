@@ -147,6 +147,8 @@ FM_TMPS=()
 FM_FILES=()
 FM_NEW=()
 FM_CRLF=()
+# How many files the last fm_commit renamed.
+FM_WRITTEN=0
 
 fm_cleanup() {
     [[ ${#FM_TMPS[@]} -eq 0 ]] || rm -f "${FM_TMPS[@]}"
@@ -216,6 +218,7 @@ fm_check() {
             key = key_of($0)
             if (key != "") {
                 current = ""
+                block = 0
                 if (!(key in wanted)) next
                 if (substr($0, length(key) + 1, 1) != ":") { spaced[key] = 1; next }
                 seen[key]++
@@ -223,7 +226,10 @@ fm_check() {
                 value = substr($0, length(key) + 2)
                 gsub(/^[ \t]+|[ \t]+$/, "", value)
                 if (value != "" && value !~ /^\[.*\]$/) no_list[key] = 1
-            } else if (current != "" && $0 !~ /^[ \t]*(#|$)/) {
+                # Below "|", ">" or an open quote, an indented "#" is text, not
+                # a comment.
+                block = (value ~ /^[|>][-+0-9]*([ \t]+#.*)?$/ || value ~ /^["\047][^"\047]*$/)
+            } else if (current != "" && ($0 !~ /^[ \t]*(#|$)/ || (block && $0 ~ /^[ \t]+#/))) {
                 multi[current] = 1
             }
         }
@@ -266,17 +272,56 @@ fm_list_value() {
         echo "Error: cannot read '$2' of $(basename "$1" .md)" >&2
         return 1
     fi
+    value=${value#"${value%%[![:space:]]*}"}
     value=${value%"${value##*[![:space:]]}"}
     [[ -n "$value" ]] || value="[]"
     printf '%s\n' "$value"
 }
 
-# list_without <list> <id>: the bracket list without that entry.
-list_without() {
-    local list
-    list=$(echo "$1" | sed "s/, *$2//g; s/$2, *//g; s/$2//g")
-    [[ "$list" == "[, ]" || "$list" == "[ ]" ]] && list="[]"
-    echo "$list"
+# The bracket lists of IDs in deps and links. All four commands that edit one use
+# these functions. They compare whole entries, ignoring quotes, and start no
+# program: a failed one would look like an empty list, which removes the field.
+
+# list_items <list>: split into LIST_ITEMS, without blanks and empty entries.
+list_items() {
+    local rest="${1#[}" item
+    rest="${rest%]},"
+    LIST_ITEMS=()
+    while [[ -n "$rest" ]]; do
+        item="${rest%%,*}"
+        rest="${rest#*,}"
+        item="${item#"${item%%[![:space:]]*}"}"
+        item="${item%"${item##*[![:space:]]}"}"
+        [[ -z "$item" ]] || LIST_ITEMS+=("$item")
+    done
+}
+
+# list_has <id>: is it one of LIST_ITEMS?
+list_has() {
+    local item
+    for item in ${LIST_ITEMS[@]+"${LIST_ITEMS[@]}"}; do
+        [[ "${item//\"/}" != "$1" ]] || return 0
+    done
+    return 1
+}
+
+# list_drop <id>: remove it from LIST_ITEMS.
+list_drop() {
+    local item
+    local -a kept=()
+    for item in ${LIST_ITEMS[@]+"${LIST_ITEMS[@]}"}; do
+        [[ "${item//\"/}" == "$1" ]] || kept+=("$item")
+    done
+    LIST_ITEMS=(${kept[@]+"${kept[@]}"})
+}
+
+# list_join: set LIST_VALUE to the bracket list of LIST_ITEMS.
+list_join() {
+    local item joined=""
+    for item in ${LIST_ITEMS[@]+"${LIST_ITEMS[@]}"}; do
+        joined+="${joined:+, }$item"
+    done
+    LIST_VALUE="[$joined]"
 }
 
 # fm_stage <file> <field> <value> [<field> <value>...]: build the new content.
@@ -372,7 +417,11 @@ fm_commit() {
         changed+="${changed:+, }$id"
         [[ "${FM_CRLF[$i]}" -eq 0 ]] || echo "Note: converted the CRLF line endings of $id to LF" >&2
     done
+    FM_WRITTEN=${#FM_FILES[@]}
     FM_TMPS=()
+    FM_FILES=()
+    FM_NEW=()
+    FM_CRLF=()
 }
 
 # update_yaml_field <file> <field> <value> [...]: write fields of one checked file.
@@ -991,14 +1040,15 @@ cmd_dep() {
     current_deps=$(fm_list_value "$file" deps) || return 1
 
     # Add dep if not already present
-    if echo "$current_deps" | _grep -q "$dep_id"; then
+    list_items "$current_deps"
+    if list_has "$dep_id"; then
         echo "Dependency already exists"
         return 0
     fi
 
-    local new_deps="[$dep_id]"
-    [[ "$current_deps" == "[]" ]] || new_deps="${current_deps%]}, $dep_id]"
-    update_yaml_field "$file" deps "$new_deps" || return 1
+    LIST_ITEMS+=("$dep_id")
+    list_join
+    update_yaml_field "$file" deps "$LIST_VALUE" || return 1
 
     echo "Added dependency: $(basename "$file" .md) -> $dep_id"
 }
@@ -1071,18 +1121,21 @@ cmd_ready() {
             }
             if (ready) {
                 output[++count] = sprintf("%s|%s|%s|%s", priorities[id], id, status, titles[id])
+                split(output[count], key, "|")
+                key_prio[count] = key[1]
+                key_id[count] = key[2]
             }
         }
 
         # Sort by priority, then by id
         for (i = 1; i <= count; i++) {
+            first = i
             for (j = i + 1; j <= count; j++) {
-                split(output[i], a, "|")
-                split(output[j], b, "|")
-                if (a[1] > b[1] || (a[1] == b[1] && a[2] > b[2])) {
-                    tmp = output[i]; output[i] = output[j]; output[j] = tmp
-                }
+                if (key_prio[first] > key_prio[j] || (key_prio[first] == key_prio[j] && key_id[first] > key_id[j])) first = j
             }
+            tmp = output[i]; output[i] = output[first]; output[first] = tmp
+            tmp = key_prio[i]; key_prio[i] = key_prio[first]; key_prio[first] = tmp
+            tmp = key_id[i]; key_id[i] = key_id[first]; key_id[first] = tmp
         }
 
         for (i = 1; i <= count; i++) {
@@ -1112,7 +1165,8 @@ cmd_closed() {
     # SIGPIPE of ls into a failure once the list exceeds the pipe buffer
     files=$(ls -t "$TICKETS_DIR"/*.md 2>/dev/null | sed -n '1,100p')
     [[ -z "$files" ]] && return 0
-    echo "$files" | xargs awk -v assignee_filter="$assignee_filter" -v tag_filter="$tag_filter" '
+    # awk applies the limit itself; head would stop early (SIGPIPE, see above).
+    echo "$files" | xargs awk -v limit="$limit" -v assignee_filter="$assignee_filter" -v tag_filter="$tag_filter" '
     BEGIN { FS=": "; in_front=0 }
     FNR==1 {
         if (prev_file) emit()
@@ -1137,9 +1191,9 @@ cmd_closed() {
     }
     END {
         if (prev_file) emit()
-        for (i = 1; i <= count; i++) print output[i]
+        for (i = 1; i <= count && i <= limit + 0; i++) print output[i]
     }
-    ' | head -n "$limit"
+    '
 }
 
 cmd_blocked() {
@@ -1219,18 +1273,21 @@ cmd_blocked() {
                     }
                 }
                 output[++count] = sprintf("%s|%s|%s|%s|[%s]", priorities[id], id, status, titles[id], blockers)
+                split(output[count], key, "|")
+                key_prio[count] = key[1]
+                key_id[count] = key[2]
             }
         }
 
         # Sort by priority, then by id
         for (i = 1; i <= count; i++) {
+            first = i
             for (j = i + 1; j <= count; j++) {
-                split(output[i], a, "|")
-                split(output[j], b, "|")
-                if (a[1] > b[1] || (a[1] == b[1] && a[2] > b[2])) {
-                    tmp = output[i]; output[i] = output[j]; output[j] = tmp
-                }
+                if (key_prio[first] > key_prio[j] || (key_prio[first] == key_prio[j] && key_id[first] > key_id[j])) first = j
             }
+            tmp = output[i]; output[i] = output[first]; output[first] = tmp
+            tmp = key_prio[i]; key_prio[i] = key_prio[first]; key_prio[first] = tmp
+            tmp = key_id[i]; key_id[i] = key_id[first]; key_id[first] = tmp
         }
 
         for (i = 1; i <= count; i++) {
@@ -1261,12 +1318,15 @@ cmd_undep() {
     local current_deps
     current_deps=$(fm_list_value "$file" deps) || return 1
 
-    if ! echo "$current_deps" | _grep -q "$dep_id"; then
+    list_items "$current_deps"
+    if ! list_has "$dep_id"; then
         echo "Dependency not found"
         return 1
     fi
 
-    update_yaml_field "$file" deps "$(list_without "$current_deps" "$dep_id")" || return 1
+    list_drop "$dep_id"
+    list_join
+    update_yaml_field "$file" deps "$LIST_VALUE" || return 1
     echo "Removed dependency: $(basename "$file" .md) -/-> $dep_id"
 }
 
@@ -1294,26 +1354,24 @@ cmd_link() {
         fm_check "$file" list links || return 1
     done
 
-    local count=0 i j current have items
+    local count=0 i j current
     for file in "${unique[@]}"; do
         current=$(fm_list_value "$file" links) || return 1
-        items=${current#[}
-        items=${items%]}
-        items=$(echo "$items" | sed 's/, */, /g; s/^ *//; s/ *$//')
-        have=",${items// /},"
+        list_items "$current"
 
         # Every other argument is linked from this file, in argument order.
         for ((i = 0; i < ${#ids[@]}; i++)); do
             [[ "${files[$i]}" == "$file" ]] || continue
             for ((j = 0; j < ${#ids[@]}; j++)); do
-                [[ $i -ne $j && "$have" != *",${ids[$j]},"* ]] || continue
-                items+="${items:+, }${ids[$j]}"
-                have+="${ids[$j]},"
+                [[ $i -ne $j ]] || continue
+                ! list_has "${ids[$j]}" || continue
+                LIST_ITEMS+=("${ids[$j]}")
                 count=$((count + 1))
             done
         done
 
-        [[ "[$items]" == "$current" ]] || fm_stage "$file" links "[$items]" || return 1
+        list_join
+        [[ "$LIST_VALUE" == "$current" ]] || fm_stage "$file" links "$LIST_VALUE" || return 1
     done
     fm_commit || return 1
 
@@ -1343,17 +1401,23 @@ cmd_unlink() {
 
     local current_links target_links
     current_links=$(fm_list_value "$file" links) || return 1
-    if ! echo "$current_links" | _grep -q "$target_id"; then
+    list_items "$current_links"
+    if ! list_has "$target_id"; then
         echo "Link not found"
         return 1
     fi
 
     # Remove from both files
-    fm_stage "$file" links "$(list_without "$current_links" "$target_id")" || return 1
+    list_drop "$target_id"
+    list_join
+    fm_stage "$file" links "$LIST_VALUE" || return 1
     if [[ "$target_file" != "$file" ]]; then
         target_links=$(fm_list_value "$target_file" links) || return 1
-        if echo "$target_links" | _grep -q "$id"; then
-            fm_stage "$target_file" links "$(list_without "$target_links" "$id")" || return 1
+        list_items "$target_links"
+        if list_has "$id"; then
+            list_drop "$id"
+            list_join
+            fm_stage "$target_file" links "$LIST_VALUE" || return 1
         fi
     fi
     fm_commit || return 1
@@ -1700,18 +1764,20 @@ cmd_update() {
                         echo "$id: Error: jq is required for JSON-array values (field '$field')" >&2
                         return 1
                     fi
-                    # jq exits non-zero on invalid JSON. @json emits
+                    # jq exits non-zero on invalid JSON. -s collects all JSON
+                    # documents of the value; more than one (["a"] ["b"]) would
+                    # come out as several lines. @json emits
                     # JSON-encoded strings — values with commas, quotes,
                     # or backslashes roundtrip losslessly as valid YAML 1.2
                     # flow sequence (which is also a valid JSON array).
                     local yaml_val
-                    yaml_val=$(printf '%s\n' "$value" | jq -er '
-                        if type == "array" then
-                            "[" + (map(@json) | join(", ")) + "]"
+                    yaml_val=$(printf '%s\n' "$value" | jq -ser '
+                        if length == 1 then
+                            "[" + (.[0] | map(@json) | join(", ")) + "]"
                         else
-                            .
+                            error("not exactly one JSON array")
                         end
-                    ' 2>&1) || {
+                    ' 2>/dev/null) || {
                         echo "$id: Error: invalid JSON for $field" >&2
                         return 1
                     }
@@ -1747,7 +1813,7 @@ cmd_update() {
 
     # Success is claimed only for what is on disk.
     local written=yes confirmed=""
-    [[ ${#FM_FILES[@]} -gt 0 ]] || written=no
+    [[ $FM_WRITTEN -gt 0 ]] || written=no
     for ((i = 0; i < ${#fields[@]}; i++)); do
         fm_confirm "$file" "$written" "${fields[$i]}" "${finals[$i]}" "$confirmed" || return 1
         confirmed+="${confirmed:+, }${fields[$i]}"

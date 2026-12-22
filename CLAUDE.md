@@ -6,12 +6,13 @@ See @README.md for usage documentation. Run `tk help` for command reference. Alw
 
 ## Architecture
 
-**Core script:** Single-file bash implementation (`ticket`, ~1000 lines). Uses awk for performant bulk operations on large ticket sets.
+**Core script:** Single-file bash implementation (`ticket`, ~1800 lines). Uses awk for performant bulk operations on large ticket sets.
 
 Key functions:
 - `generate_id()` - Creates IDs from directory name prefix + random suffix
 - `ticket_path()` - Resolves partial IDs to full file paths
-- Section "Frontmatter access" (`yaml_field()`, `fm_*()`, `update_yaml_field()`) - the only code that reads a field or writes the frontmatter. Writing commands go check → stage → commit; never write a ticket field any other way
+- Section "Frontmatter access" (`yaml_field()`, `fm_*()`, `update_yaml_field()`) - the only code that changes fields of an existing ticket, and the reader those commands use. They go check → stage → commit; never change a ticket field any other way. Only `cmd_create()` writes a frontmatter itself (a new file)
+- `AWK_FENCE` - where the frontmatter ends, for the listing commands, which read with their own awk. `plugins/ticket-ls` and `plugins/ticket-query` carry a copy, and `cmd_show()` has a reader of its own: change all of them together
 - `cmd_*()` - Command handlers
 - `cmd_ready()`, `cmd_blocked()`, `cmd_ls()` - awk-based bulk listing with sorting
 
