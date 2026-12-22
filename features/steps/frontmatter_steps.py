@@ -152,6 +152,16 @@ esac
 exec "$real" "$@"''')
 
 
+@given(r'awk fails on call (?P<number>\d+) of building new content')
+def step_awk_fails_writing_later(context, number):
+    replace_program(context, 'awk', f'''case "$*" in
+    *"fm-pass: write"*)
+        echo call >> "$log"
+        [ "$(grep -c . "$log")" -eq {number} ] && exit 9 ;;
+esac
+exec "$real" "$@"''')
+
+
 @given(r'ticket file "(?P<ticket_id>[^"]+)" disappears after its check')
 def step_vanishes_after_check(context, ticket_id):
     replace_program(context, 'awk', f'''"$real" "$@"; rc=$?
@@ -165,3 +175,10 @@ exit "$rc"''')
 @then(r'the injected failure should have happened')
 def step_injection_reached(context):
     assert context.stub_log.exists(), 'the replacement program was never triggered'
+
+
+@given(r'(?P<count>\d+) closed tickets exist')
+def step_many_closed_tickets(context, count):
+    for number in range(int(count)):
+        write_ticket(context, f'many-{number:05d}',
+                     f'---\nid: many-{number:05d}\nstatus: closed\n---\n# Ticket {number}\n'.encode())

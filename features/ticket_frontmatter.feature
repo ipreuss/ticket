@@ -2797,3 +2797,59 @@ Feature: Frontmatter-scoped writes
 
       Text
       """
+
+  Scenario: link renames nothing when the second file cannot be built
+    Given ticket file "t-1" with exact content
+      """
+      ---
+      id: t-1
+      links: []
+      ---
+      # t-1
+      """
+    And ticket file "t-2" with exact content
+      """
+      ---
+      id: t-2
+      links: []
+      ---
+      # t-2
+      """
+    And awk fails on call 2 of building new content
+    When I run "ticket link t-1 t-2"
+    Then the command should exit with code 1
+    And the injected failure should have happened
+    And stderr should contain "cannot write"
+    And stderr should contain "t-2"
+    And stdout should be empty
+    And ticket file "t-1" should be unchanged
+    And ticket file "t-2" should be unchanged
+    And the tickets directory should hold only ticket files
+
+  Scenario: unlink renames nothing when the second file cannot be built
+    Given ticket file "t-1" with exact content
+      """
+      ---
+      id: t-1
+      links: [t-2]
+      ---
+      # t-1
+      """
+    And ticket file "t-2" with exact content
+      """
+      ---
+      id: t-2
+      links: [t-1]
+      ---
+      # t-2
+      """
+    And awk fails on call 2 of building new content
+    When I run "ticket unlink t-1 t-2"
+    Then the command should exit with code 1
+    And the injected failure should have happened
+    And stderr should contain "cannot write"
+    And stderr should contain "t-2"
+    And stdout should be empty
+    And ticket file "t-1" should be unchanged
+    And ticket file "t-2" should be unchanged
+    And the tickets directory should hold only ticket files

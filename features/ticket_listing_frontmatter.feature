@@ -258,3 +258,9 @@ Feature: Listings read only the frontmatter
     Then the command should succeed
     And the output should contain "parent: t-2"
     And the output should not contain "parent: t-2  #"
+
+  Scenario: closed works when the file list is longer than a pipe buffer
+    Given 2500 closed tickets exist
+    When I run "ticket closed --limit=3"
+    Then the command should succeed
+    And the output line count should be 3

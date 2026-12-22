@@ -1108,7 +1108,9 @@ cmd_closed() {
 
     # List files by mtime (most recent first), filter closed, limit output
     local files
-    files=$(ls -t "$TICKETS_DIR"/*.md 2>/dev/null | head -n 100)
+    # sed reads to the end; head would stop early and, with pipefail, turn the
+    # SIGPIPE of ls into a failure once the list exceeds the pipe buffer
+    files=$(ls -t "$TICKETS_DIR"/*.md 2>/dev/null | sed -n '1,100p')
     [[ -z "$files" ]] && return 0
     echo "$files" | xargs awk -v assignee_filter="$assignee_filter" -v tag_filter="$tag_filter" '
     BEGIN { FS=": "; in_front=0 }
