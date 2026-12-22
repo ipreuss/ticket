@@ -1240,6 +1240,7 @@ Feature: Frontmatter-scoped status, dep, undep, link and unlink
       | dep t-1 t-abc    | deps  | [xt-abc]        | 0    | Added dependency     | [xt-abc, t-abc] |
       | undep t-1 t-abc  | deps  | [xt-abc]        | 1    | Dependency not found | [xt-abc]        |
       | unlink t-1 t-abc | links | [xt-abc]        | 1    | Link not found       | [xt-abc]        |
+      | link t-1 t-abc   | links | [xt-abc]        | 0    | Added 2 link(s)      | [xt-abc, t-abc] |
 
   Scenario Outline: every form of a bracket list is understood
     Given ticket file "t-1" with exact content
@@ -1453,6 +1454,7 @@ Feature: Frontmatter-scoped status, dep, undep, link and unlink
       | command        | own     | other        | own after | other after |
       | link t-1 t-2   | ["t-2"] | []           | ["t-2"]   | [t-1]       |
       | unlink t-1 t-2 | ["t-2"] | ['t-1', t-3] | []        | [t-3]       |
+      | link t-1 t-2   | ['t-2'] | []           | ['t-2']   | [t-1]       |
 
   Scenario: unlink leaves the second ticket alone when it has no link back
     Given ticket file "t-1" with exact content

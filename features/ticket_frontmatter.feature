@@ -526,6 +526,19 @@ Feature: Frontmatter-scoped update
       Text
       """
 
+  Scenario: a line with only a tab does not make a field multi-line
+    Given ticket file "t-1" with exact content
+      """
+      ---
+      id: t-1
+      reason: a
+      ---
+      # Title
+      """
+    And ticket file "t-1" has a line with only a tab after "reason: a"
+    When I run "ticket update t-1 --reason=b"
+    Then the command should succeed
+
   Scenario: update refuses a file with no frontmatter
     Given ticket file "t-1" with exact content
       """

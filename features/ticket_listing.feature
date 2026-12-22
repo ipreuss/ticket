@@ -343,3 +343,4 @@ Feature: Ticket Listing
       | abc   |
       | -1    |
       |       |
+      | 1abc  |

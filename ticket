@@ -278,7 +278,7 @@ fm_list_value() {
 
 # The bracket lists of IDs in deps and links. All four commands that edit one use
 # these functions. They compare whole entries, ignoring quotes, and start no
-# program: a failed one would look like an empty list, which removes the field.
+# program: a failed one would give an empty value, which removes the field.
 
 # list_items <list>: split into LIST_ITEMS, without blanks and empty entries.
 list_items() {

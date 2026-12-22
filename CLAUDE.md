@@ -15,7 +15,7 @@ Key functions:
 - `AWK_FENCE` - where the frontmatter ends, for the listing commands, which read with their own awk. `plugins/ticket-ls` and `plugins/ticket-query` carry a copy, and `cmd_show()` has a reader of its own: change all of them together
 - `AWK_SORT_ROWS` - the order of `ready` and `blocked`
 - `cmd_*()` - Command handlers
-- `cmd_ready()`, `cmd_blocked()`, `cmd_ls()` - awk-based bulk listing with sorting
+- `cmd_ready()`, `cmd_blocked()` - awk-based bulk listing with sorting
 
 Dependencies: bash, sed, awk, find. Optional: ripgrep (faster grep).
 
