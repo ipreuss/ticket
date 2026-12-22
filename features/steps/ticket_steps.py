@@ -319,6 +319,8 @@ def step_run_command(context, command):
     if hasattr(context, 'plugin_dir'):
         env['PATH'] = context.plugin_dir + ':' + env.get('PATH', '')
 
+    if hasattr(context, 'locale'):
+        env['LC_ALL'] = context.locale
     if hasattr(context, 'only_path'):
         env['PATH'] = context.only_path
 

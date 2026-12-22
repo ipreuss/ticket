@@ -206,14 +206,6 @@ fm_check() {
             sub(/[ \t]+$/, "", line)
             return line
         }
-        # Does the value start a quoted text that does not end on this line?
-        function open_quote(value,    quote) {
-            quote = substr(value, 1, 1)
-            if (quote != "\"" && quote != "\047") return 0
-            value = substr(value, 2)
-            if (quote == "\"") gsub(/\\./, "", value); else gsub(/\047\047/, "", value)
-            return index(value, quote) == 0
-        }
         BEGIN {
             n = split(ENVIRON["TK_FM_FIELDS"], field, "\n")
             for (i = 1; i <= n; i++) wanted[field[i]] = 1
@@ -226,7 +218,6 @@ fm_check() {
             key = key_of($0)
             if (key != "") {
                 current = ""
-                block = 0
                 if (!(key in wanted)) next
                 if (substr($0, length(key) + 1, 1) != ":") { spaced[key] = 1; next }
                 seen[key]++
@@ -234,10 +225,9 @@ fm_check() {
                 value = substr($0, length(key) + 2)
                 gsub(/^[ \t]+|[ \t]+$/, "", value)
                 if (value != "" && value !~ /^\[.*\]$/) no_list[key] = 1
-                # Below "|", ">" or an open quote, an indented "#" is text, not
-                # a comment.
-                block = (value ~ /^([&!][^ \t]*[ \t]+)*[|>][-+0-9]*([ \t]+#.*)?$/ || open_quote(value))
-            } else if (current != "" && ($0 !~ /^[ \t]*(#|$)/ || (block && $0 ~ /^[ \t]+#/))) {
+            } else if (current != "" && $0 !~ /^(#|[ \t]*$)/) {
+                # Any other line belongs to the value, an indented "#" too: only
+                # the value could tell whether that is text or a comment.
                 multi[current] = 1
             }
         }

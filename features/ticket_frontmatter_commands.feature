@@ -1394,7 +1394,8 @@ Feature: Frontmatter-scoped status, dep, undep, link and unlink
       # B
       """
     And ticket file "t-1" has the byte 0xE9 for each "@"
-    When I run "LC_ALL=en_US.UTF-8 ticket <command>"
+    And a UTF-8 locale is active
+    When I run "ticket <command>"
     Then the command should succeed
     And ticket file "t-1" with the byte 0xE9 for each "@" should be exactly
       """

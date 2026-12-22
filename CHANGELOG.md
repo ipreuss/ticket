@@ -18,7 +18,7 @@
 - `update` reads every field back from disk and reports success only if the values match. It validates all arguments before it writes and changes the file in one step, so a failed call no longer leaves some of the fields set.
 - `update <id> --field=` removes the field. Previously it left an empty line.
 - `update` refuses values that start with a space or contain a line break.
-- All commands that write the frontmatter refuse a ticket, without changing any file, if it has no valid frontmatter or is a symlink, or if the field is duplicated, multi-line or written with a space before the colon. `dep`, `undep`, `link` and `unlink` also refuse a current value that is not a list in brackets.
+- All commands that write the frontmatter refuse a ticket, without changing any file, if it has no valid frontmatter or is a symlink, or if the field is duplicated, multi-line (an indented line below it, also a comment) or written with a space before the colon. `dep`, `undep`, `link` and `unlink` also refuse a current value that is not a list in brackets.
 - Files with CRLF line endings are converted to LF when their frontmatter is written, with a note on stderr.
 - `link` adds new IDs in argument order.
 - `ready` and `blocked` sort faster (same order).

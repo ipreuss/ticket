@@ -7,6 +7,7 @@ so a reader bug cannot hide a writer bug.
 import os
 import shlex
 import shutil
+import subprocess
 from pathlib import Path
 
 from behave import given, then, use_step_matcher
@@ -166,6 +167,15 @@ exec "$real" "$@"''')
 @given(r'sed always fails')
 def step_sed_fails(context):
     replace_program(context, 'sed', 'exit 9')
+
+
+@given(r'a UTF-8 locale is active')
+def step_utf8_locale(context):
+    """Fail if there is none: the scenario would pass without testing anything."""
+    names = subprocess.run(['locale', '-a'], capture_output=True, text=True, check=True).stdout.split()
+    utf8 = [n for n in names if n.lower().endswith(('.utf-8', '.utf8'))]
+    assert utf8, 'this machine has no UTF-8 locale'
+    context.locale = utf8[0]
 
 
 @given(r'jq is not installed')

@@ -964,7 +964,7 @@ Feature: Frontmatter-scoped update
       Text
       """
 
-  Scenario Outline: update refuses a value whose next line only looks like a comment
+  Scenario Outline: update refuses a field with an indented comment-like line below it
     Given ticket file "t-1" with exact content
       """
       ---
@@ -984,56 +984,19 @@ Feature: Frontmatter-scoped update
     And the tickets directory should hold only ticket files
 
     Examples:
-      | start      |
-      | \|         |
-      | \|-        |
-      | \|+        |
-      | \|2        |
-      | \| # note  |
-      | >          |
-      | >2+ # note |
-      | &anchor \| |
-      | "open      |
-      | 'open      |
-      | "don't     |
-      | 'say "hi   |
-      | "say \"hi  |
-      | 'it''s     |
-
-  Scenario Outline: an indented comment below a complete value does not make it multi-line
-    Given ticket file "t-1" with exact content
-      """
-      ---
-      id: t-1
-      reason: <value>
-        # note
-      ---
-      # Title
-
-      Text
-      """
-    When I run "ticket update t-1 --reason=b"
-    Then the command should succeed
-    And ticket file "t-1" should be exactly
-      """
-      ---
-      id: t-1
-      reason: b
-        # note
-      ---
-      # Title
-
-      Text
-      """
-
-    Examples:
-      | value   |
-      | a       |
-      | "a"     |
-      | 'a'     |
-      | 'it''s' |
-      | "don't" |
-      | ""      |
+      | start       |
+      | a           |
+      | "a"         |
+      | "don't      |
+      | ""          |
+      | \|          |
+      | >2+ # note  |
+      | &anchor \|  |
+      | "open       |
+      | 'open       |
+      | !!str "open |
+      | ["a         |
+      | {a: "x      |
 
   Scenario: update of a plain field above a list field
     Given ticket file "t-1" with exact content
