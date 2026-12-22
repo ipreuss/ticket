@@ -6,7 +6,7 @@
 - `update`, `status`, `start`, `close`, `reopen`, `dep`, `undep`, `link` and `unlink` write only the frontmatter. Previously they replaced the first matching line anywhere in the file, so a line such as `reason: …` in the body could swallow the value while the command reported success. They also read the current `deps`/`links` only from the frontmatter, even when the body contains a `---` line.
 - `dep`, `undep` and `link` treat a missing or empty `deps:`/`links:` line as an empty list. `dep` on such a ticket used to end without a message or to report success without writing.
 - `ready`, `blocked`, `closed`, `show`, `dep tree` and `dep cycle` stop at the end of the frontmatter. Previously a `---` line in the body reopened it, so a body line such as `status: closed` could hide an open ticket.
-- `closed` no longer ends with exit code 141 when there are many tickets (then without output) or many matches.
+- `closed` no longer ends with exit code 141 when there are many tickets (then without output) or many matches. A `--limit` that is not a number is an error with exit code 1.
 - `dep`, `undep`, `link` and `unlink` compare whole list entries. Previously an ID that is part of another one counted as present: `undep a x-1` turned `[x-12]` into `[2]`, and `dep a x-1` reported that the dependency already exists.
 - `update` refuses a value with more than one JSON document (`["a"] ["b"]`). Previously it wrote two lines.
 - No temporary file stays behind after a refusal, an error or an interrupted command.
@@ -19,7 +19,7 @@
 - `update <id> --field=` removes the field. Previously it left an empty line.
 - `update` refuses values that start with a space or contain a line break.
 - All commands that write the frontmatter refuse a ticket, without changing any file, if it has no valid frontmatter or is a symlink, or if the field is duplicated, multi-line or written with a space before the colon. `dep`, `undep`, `link` and `unlink` also refuse a current value that is not a list in brackets.
-- Files with CRLF line endings are converted to LF when they are written, with a note on stderr.
+- Files with CRLF line endings are converted to LF when their frontmatter is written, with a note on stderr.
 - `link` adds new IDs in argument order.
 - `ready` and `blocked` sort faster (same order).
 - `update` command now emits valid YAML flow sequences with JSON-escaped values (via `jq @json`). Previously the output was bare CSV with no quoting, which lost value boundaries when items contained commas.

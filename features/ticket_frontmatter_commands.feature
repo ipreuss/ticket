@@ -1237,6 +1237,9 @@ Feature: Frontmatter-scoped status, dep, undep, link and unlink
       | link t-1 t-abc   | links | [t-abcd]        | 0    | Added 2 link(s)      | [t-abcd, t-abc] |
       | unlink t-1 t-abc | links | [t-abcd]        | 1    | Link not found       | [t-abcd]        |
       | unlink t-1 t-abc | links | [t-abcd, t-abc] | 0    | Removed link         | [t-abcd]        |
+      | dep t-1 t-abc    | deps  | [xt-abc]        | 0    | Added dependency     | [xt-abc, t-abc] |
+      | undep t-1 t-abc  | deps  | [xt-abc]        | 1    | Dependency not found | [xt-abc]        |
+      | unlink t-1 t-abc | links | [xt-abc]        | 1    | Link not found       | [xt-abc]        |
 
   Scenario Outline: every form of a bracket list is understood
     Given ticket file "t-1" with exact content
@@ -1280,14 +1283,17 @@ Feature: Frontmatter-scoped status, dep, undep, link and unlink
       """
 
     Examples:
-      | command       | before         | after      |
-      | dep t-1 t-3   | [ ]            | [t-3]      |
-      | dep t-1 t-3   | [t-2,]         | [t-2, t-3] |
-      | dep t-1 t-3   | [ t-2 ]        | [t-2, t-3] |
-      | dep t-1 t-3   | ["t-3"]        | ["t-3"]    |
-      | undep t-1 t-2 | ["t-2", "t-3"] | ["t-3"]    |
-      | undep t-1 t-2 | [t-2,t-3]      | [t-3]      |
-      | undep t-1 t-2 | [t-3,  t-2]    | [t-3]      |
+      | command       | before          | after      |
+      | dep t-1 t-3   | [ ]             | [t-3]      |
+      | dep t-1 t-3   | [t-2,]          | [t-2, t-3] |
+      | dep t-1 t-3   | [ t-2 ]         | [t-2, t-3] |
+      | dep t-1 t-3   | ["t-3"]         | ["t-3"]    |
+      | dep t-1 t-3   | ['t-3']         | ['t-3']    |
+      | undep t-1 t-2 | ["t-2", "t-3"]  | ["t-3"]    |
+      | undep t-1 t-2 | ['t-2', 't-3']  | ['t-3']    |
+      | undep t-1 t-2 | [t-2,t-3]       | [t-3]      |
+      | undep t-1 t-2 | [t-3,  t-2]     | [t-3]      |
+      | undep t-1 t-2 | [t-2, t-3, t-2] | [t-3]      |
 
   Scenario Outline: a tab before the list does not nest the brackets
     Given ticket file "t-1" with exact content
@@ -1405,3 +1411,72 @@ Feature: Frontmatter-scoped status, dep, undep, link and unlink
       | command        | field |
       | undep t-1 t-2  | deps  |
       | unlink t-1 t-2 | links |
+
+  Scenario Outline: quoted entries count for both sides of a link
+    Given ticket file "t-1" with exact content
+      """
+      ---
+      id: t-1
+      links: <own>
+      ---
+      # A
+      """
+    And ticket file "t-2" with exact content
+      """
+      ---
+      id: t-2
+      links: <other>
+      ---
+      # B
+      """
+    When I run "ticket <command>"
+    Then the command should succeed
+    And ticket file "t-1" should be exactly
+      """
+      ---
+      id: t-1
+      links: <own after>
+      ---
+      # A
+      """
+    And ticket file "t-2" should be exactly
+      """
+      ---
+      id: t-2
+      links: <other after>
+      ---
+      # B
+      """
+
+    Examples:
+      | command        | own     | other        | own after | other after |
+      | link t-1 t-2   | ["t-2"] | []           | ["t-2"]   | [t-1]       |
+      | unlink t-1 t-2 | ["t-2"] | ['t-1', t-3] | []        | [t-3]       |
+
+  Scenario: unlink leaves the second ticket alone when it has no link back
+    Given ticket file "t-1" with exact content
+      """
+      ---
+      id: t-1
+      links: [t-2]
+      ---
+      # A
+      """
+    And ticket file "t-2" with exact content
+      """
+      ---
+      id: t-2
+      ---
+      # B
+      """
+    When I run "ticket unlink t-1 t-2"
+    Then the command should succeed
+    And ticket file "t-1" should be exactly
+      """
+      ---
+      id: t-1
+      links: []
+      ---
+      # A
+      """
+    And ticket file "t-2" should be unchanged

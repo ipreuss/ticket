@@ -206,6 +206,14 @@ fm_check() {
             sub(/[ \t]+$/, "", line)
             return line
         }
+        # Does the value start a quoted text that does not end on this line?
+        function open_quote(value,    quote) {
+            quote = substr(value, 1, 1)
+            if (quote != "\"" && quote != "\047") return 0
+            value = substr(value, 2)
+            if (quote == "\"") gsub(/\\./, "", value); else gsub(/\047\047/, "", value)
+            return index(value, quote) == 0
+        }
         BEGIN {
             n = split(ENVIRON["TK_FM_FIELDS"], field, "\n")
             for (i = 1; i <= n; i++) wanted[field[i]] = 1
@@ -228,7 +236,7 @@ fm_check() {
                 if (value != "" && value !~ /^\[.*\]$/) no_list[key] = 1
                 # Below "|", ">" or an open quote, an indented "#" is text, not
                 # a comment.
-                block = (value ~ /^[|>][-+0-9]*([ \t]+#.*)?$/ || value ~ /^["\047][^"\047]*$/)
+                block = (value ~ /^([&!][^ \t]*[ \t]+)*[|>][-+0-9]*([ \t]+#.*)?$/ || open_quote(value))
             } else if (current != "" && ($0 !~ /^[ \t]*(#|$)/ || (block && $0 ~ /^[ \t]+#/))) {
                 multi[current] = 1
             }
@@ -300,7 +308,7 @@ list_items() {
 list_has() {
     local item
     for item in ${LIST_ITEMS[@]+"${LIST_ITEMS[@]}"}; do
-        [[ "${item//\"/}" != "$1" ]] || return 0
+        [[ "${item//[\"\']/}" != "$1" ]] || return 0
     done
     return 1
 }
@@ -310,7 +318,7 @@ list_drop() {
     local item
     local -a kept=()
     for item in ${LIST_ITEMS[@]+"${LIST_ITEMS[@]}"}; do
-        [[ "${item//\"/}" == "$1" ]] || kept+=("$item")
+        [[ "${item//[\"\']/}" == "$1" ]] || kept+=("$item")
     done
     LIST_ITEMS=(${kept[@]+"${kept[@]}"})
 }
@@ -458,6 +466,27 @@ fm_confirm() {
 AWK_FENCE='
     FNR==1 { fences = 0 }
     /^---$/ && fences < 2 { fences++; in_front = (fences == 1); next }
+'
+
+# awk function for ready and blocked: sort rows "priority|id|..." by priority,
+# then ID. The keys come from split(), so awk compares numbers as numbers.
+AWK_SORT_ROWS='
+    function sort_rows(row, count,    i, j, first, key, prio, id, tmp) {
+        for (i = 1; i <= count; i++) {
+            split(row[i], key, "|")
+            prio[i] = key[1]
+            id[i] = key[2]
+        }
+        for (i = 1; i <= count; i++) {
+            first = i
+            for (j = i + 1; j <= count; j++) {
+                if (prio[first] > prio[j] || (prio[first] == prio[j] && id[first] > id[j])) first = j
+            }
+            tmp = row[i]; row[i] = row[first]; row[first] = tmp
+            tmp = prio[i]; prio[i] = prio[first]; prio[first] = tmp
+            tmp = id[i]; id[i] = id[first]; id[first] = tmp
+        }
+    }
 '
 
 # Classify and validate a proposed field update. Categories:
@@ -1072,7 +1101,7 @@ cmd_ready() {
         id=""; status=""; title=""; deps=""; priority=""; assignee=""; tags=""; in_front=0
         prev_file=FILENAME
     }
-    '"$AWK_FENCE"'
+    '"$AWK_FENCE$AWK_SORT_ROWS"'
     in_front && /^id:/ { id = $2 }
     in_front && /^status:/ { status = $2 }
     in_front && /^priority:/ { priority = $2 }
@@ -1121,22 +1150,10 @@ cmd_ready() {
             }
             if (ready) {
                 output[++count] = sprintf("%s|%s|%s|%s", priorities[id], id, status, titles[id])
-                split(output[count], key, "|")
-                key_prio[count] = key[1]
-                key_id[count] = key[2]
             }
         }
 
-        # Sort by priority, then by id
-        for (i = 1; i <= count; i++) {
-            first = i
-            for (j = i + 1; j <= count; j++) {
-                if (key_prio[first] > key_prio[j] || (key_prio[first] == key_prio[j] && key_id[first] > key_id[j])) first = j
-            }
-            tmp = output[i]; output[i] = output[first]; output[first] = tmp
-            tmp = key_prio[i]; key_prio[i] = key_prio[first]; key_prio[first] = tmp
-            tmp = key_id[i]; key_id[i] = key_id[first]; key_id[first] = tmp
-        }
+        sort_rows(output, count)
 
         for (i = 1; i <= count; i++) {
             split(output[i], f, "|")
@@ -1158,6 +1175,11 @@ cmd_closed() {
             *) shift ;;
         esac
     done
+
+    if [[ ! "$limit" =~ ^[0-9]+$ ]]; then
+        echo "Error: --limit needs a number, got '$limit'" >&2
+        return 1
+    fi
 
     # List files by mtime (most recent first), filter closed, limit output
     local files
@@ -1215,7 +1237,7 @@ cmd_blocked() {
         id=""; status=""; title=""; deps=""; priority=""; assignee=""; tags=""; in_front=0
         prev_file=FILENAME
     }
-    '"$AWK_FENCE"'
+    '"$AWK_FENCE$AWK_SORT_ROWS"'
     in_front && /^id:/ { id = $2 }
     in_front && /^status:/ { status = $2 }
     in_front && /^priority:/ { priority = $2 }
@@ -1273,22 +1295,10 @@ cmd_blocked() {
                     }
                 }
                 output[++count] = sprintf("%s|%s|%s|%s|[%s]", priorities[id], id, status, titles[id], blockers)
-                split(output[count], key, "|")
-                key_prio[count] = key[1]
-                key_id[count] = key[2]
             }
         }
 
-        # Sort by priority, then by id
-        for (i = 1; i <= count; i++) {
-            first = i
-            for (j = i + 1; j <= count; j++) {
-                if (key_prio[first] > key_prio[j] || (key_prio[first] == key_prio[j] && key_id[first] > key_id[j])) first = j
-            }
-            tmp = output[i]; output[i] = output[first]; output[first] = tmp
-            tmp = key_prio[i]; key_prio[i] = key_prio[first]; key_prio[first] = tmp
-            tmp = key_id[i]; key_id[i] = key_id[first]; key_id[first] = tmp
-        }
+        sort_rows(output, count)
 
         for (i = 1; i <= count; i++) {
             split(output[i], f, "|")

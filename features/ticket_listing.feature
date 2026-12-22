@@ -259,3 +259,87 @@ Feature: Ticket Listing
     Given a ticket exists with ID "list-0001" and title "Any"
     When I run "ticket ls --unknown"
     Then the command should exit with code 2
+
+  Scenario: Ready sorts twelve tickets with equal priorities among them
+    Given a ticket exists with ID "s-01" and title "T" with priority 3
+    And a ticket exists with ID "s-02" and title "T" with priority 1
+    And a ticket exists with ID "s-03" and title "T" with priority 3
+    And a ticket exists with ID "s-04" and title "T" with priority 2
+    And a ticket exists with ID "s-05" and title "T" with priority 1
+    And a ticket exists with ID "s-06" and title "T" with priority 0
+    And a ticket exists with ID "s-07" and title "T" with priority 2
+    And a ticket exists with ID "s-08" and title "T" with priority 1
+    And a ticket exists with ID "s-09" and title "T" with priority 3
+    And a ticket exists with ID "s-10" and title "T" with priority 1
+    And a ticket exists with ID "s-11" and title "T" with priority 2
+    And a ticket exists with ID "s-12" and title "T" with priority 0
+    When I run "ticket ready"
+    Then the command should succeed
+    And the output line count should be 12
+    And the output line 1 should contain "s-06"
+    And the output line 2 should contain "s-12"
+    And the output line 3 should contain "s-02"
+    And the output line 4 should contain "s-05"
+    And the output line 5 should contain "s-08"
+    And the output line 6 should contain "s-10"
+    And the output line 7 should contain "s-04"
+    And the output line 8 should contain "s-07"
+    And the output line 9 should contain "s-11"
+    And the output line 10 should contain "s-01"
+    And the output line 11 should contain "s-03"
+    And the output line 12 should contain "s-09"
+
+  Scenario: Blocked sorts by priority then ID
+    Given a ticket exists with ID "s-01" and title "T" with priority 3
+    And a ticket exists with ID "s-02" and title "T" with priority 1
+    And a ticket exists with ID "s-03" and title "T" with priority 3
+    And a ticket exists with ID "s-04" and title "T" with priority 2
+    And a ticket exists with ID "s-05" and title "T" with priority 1
+    And a ticket exists with ID "s-06" and title "T" with priority 0
+    And a ticket exists with ID "s-07" and title "T" with priority 2
+    And a ticket exists with ID "s-08" and title "T" with priority 1
+    And a ticket exists with ID "s-09" and title "T" with priority 3
+    And a ticket exists with ID "s-10" and title "T" with priority 1
+    And a ticket exists with ID "s-11" and title "T" with priority 2
+    And a ticket exists with ID "s-12" and title "T" with priority 0
+    And a ticket exists with ID "zz" and title "Blocker"
+    And ticket "s-01" depends on "zz"
+    And ticket "s-02" depends on "zz"
+    And ticket "s-03" depends on "zz"
+    And ticket "s-04" depends on "zz"
+    And ticket "s-05" depends on "zz"
+    And ticket "s-06" depends on "zz"
+    And ticket "s-07" depends on "zz"
+    And ticket "s-08" depends on "zz"
+    And ticket "s-09" depends on "zz"
+    And ticket "s-10" depends on "zz"
+    And ticket "s-11" depends on "zz"
+    And ticket "s-12" depends on "zz"
+    When I run "ticket blocked"
+    Then the command should succeed
+    And the output line count should be 12
+    And the output line 1 should contain "s-06"
+    And the output line 2 should contain "s-12"
+    And the output line 3 should contain "s-02"
+    And the output line 4 should contain "s-05"
+    And the output line 5 should contain "s-08"
+    And the output line 6 should contain "s-10"
+    And the output line 7 should contain "s-04"
+    And the output line 8 should contain "s-07"
+    And the output line 9 should contain "s-11"
+    And the output line 10 should contain "s-01"
+    And the output line 11 should contain "s-03"
+    And the output line 12 should contain "s-09"
+
+  Scenario Outline: Closed refuses a limit that is not a number
+    Given a ticket exists with ID "done-1" and title "Done"
+    And ticket "done-1" has status "closed"
+    When I run "ticket closed --limit=<limit>"
+    Then the command should exit with code 1
+    And the output should contain "--limit needs a number"
+
+    Examples:
+      | limit |
+      | abc   |
+      | -1    |
+      |       |

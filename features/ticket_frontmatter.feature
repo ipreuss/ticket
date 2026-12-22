@@ -987,16 +987,25 @@ Feature: Frontmatter-scoped update
       | start      |
       | \|         |
       | \|-        |
+      | \|+        |
+      | \|2        |
+      | \| # note  |
+      | >          |
       | >2+ # note |
+      | &anchor \| |
       | "open      |
       | 'open      |
+      | "don't     |
+      | 'say "hi   |
+      | "say \"hi  |
+      | 'it''s     |
 
-  Scenario: an indented comment below a plain value does not make it multi-line
+  Scenario Outline: an indented comment below a complete value does not make it multi-line
     Given ticket file "t-1" with exact content
       """
       ---
       id: t-1
-      reason: a
+      reason: <value>
         # note
       ---
       # Title
@@ -1016,6 +1025,15 @@ Feature: Frontmatter-scoped update
 
       Text
       """
+
+    Examples:
+      | value   |
+      | a       |
+      | "a"     |
+      | 'a'     |
+      | 'it''s' |
+      | "don't" |
+      | ""      |
 
   Scenario: update of a plain field above a list field
     Given ticket file "t-1" with exact content
