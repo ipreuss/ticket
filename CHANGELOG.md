@@ -3,11 +3,20 @@
 ## [Unreleased]
 
 ### Fixed
+- `update`, `status`, `start`, `close`, `reopen`, `dep`, `undep`, `link` and `unlink` write only the frontmatter. Previously they replaced the first matching line anywhere in the file, so a line such as `reason: …` in the body could swallow the value while the command reported success. They also read the current `deps`/`links` only from the frontmatter, even when the body contains a `---` line.
+- `dep`, `undep` and `link` treat a missing or empty `deps:`/`links:` line as an empty list. `dep` on such a ticket used to end without a message or to report success without writing.
+- No temporary file stays behind after a refusal, an error or an interrupted command.
 - `update_yaml_field` now works on macOS/BSD (awk instead of GNU-specific sed for field insertion)
 - `update` command for non-iterated freeform array fields (e.g. `release_notes`) no longer rejects values whose items contain commas. Storage uses structural quoting via `jq @json`, which roundtrips losslessly as valid YAML 1.2 flow sequences (also valid JSON arrays). `tk query` returns the values verbatim.
 - `update_yaml_field` now uses `ENVIRON` instead of `awk -v` for the value, preserving JSON escape sequences (`\"`, `\\`, `\n`) byte-exact. Previously, `awk -v` would unescape those sequences and corrupt stored YAML when arrays contained quoted strings.
 
 ### Changed
+- `update` reads every field back from disk and reports success only if the values match. It validates all arguments before it writes and changes the file in one step, so a failed call no longer leaves some of the fields set.
+- `update <id> --field=` removes the field. Previously it left an empty line.
+- `update` refuses values that start with a space or contain a line break.
+- All commands that write the frontmatter refuse a ticket, without changing any file, if it has no valid frontmatter or is a symlink, or if the field is duplicated, multi-line or written with a space before the colon.
+- Files with CRLF line endings are converted to LF when they are written, with a note on stderr.
+- `link` adds new IDs in argument order.
 - `update` command now emits valid YAML flow sequences with JSON-escaped values (via `jq @json`). Previously the output was bare CSV with no quoting, which lost value boundaries when items contained commas.
 - `update` command now requires `jq` for JSON-array values (`--field='[…]'`). Previously, `jq` absence triggered a regex-based fallback that accepted commas-in-items inconsistently. The fail-fast error directs users to install `jq`. Scalar updates are unaffected.
 - `ticket-query` now detects the new quoted form (`["bug", "urgent"]`) and emits it verbatim as already-valid JSON. Legacy unquoted `tickets/*.md` (`[bug, urgent]`) keep working via the existing comma-split branch — no migration required.

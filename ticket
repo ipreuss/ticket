@@ -69,14 +69,6 @@ _iso_date() {
     date -u +%Y-%m-%dT%H:%M:%SZ
 }
 
-# Portable sed -i (BSD requires -i '', GNU uses -i)
-_sed_i() {
-    local file="$1"
-    shift
-    local tmp="${file}.tmp.$$"
-    sed "$@" "$file" > "$tmp" && mv "$tmp" "$file"
-}
-
 # Generate ticket ID from directory name + random string
 generate_id() {
     local dir_name
@@ -131,51 +123,286 @@ ticket_path() {
     fi
 }
 
-# Extract YAML field value
-yaml_field() {
-    local file="$1"
-    local field="$2"
-    sed -n '/^---$/,/^---$/p' "$file" | _grep "^${field}:" | sed "s/^${field}: *//"
-}
-
-# Update YAML field
+# ============================================================================
+# Frontmatter access
 #
-# Field is passed via -v (parser-safe ASCII per validate_field_update). Value
-# is passed via ENVIRON to avoid awk's -v C-style escape processing — values
-# from cmd_update may contain JSON escapes (\", \\, \n) that -v would
-# unescape, corrupting the stored YAML. ENVIRON delivers the byte-exact
-# string. This avoids sed's s/// metacharacter hazards (&, /, \) too.
-# First-match-wins: for well-formed frontmatter with a single definition per
-# field, behavior is identical to a global replace. For accidentally
-# duplicated keys, the canonical first entry stays authoritative and the
-# duplicate remains visible as an artifact rather than being silently
-# mirrored.
-update_yaml_field() {
-    local file="$1"
-    local field="$2"
-    local value="$3"
-    local tmp="${file}.tmp.$$"
+# The only place that knows, for reading a field and for every command that
+# writes one, where the frontmatter starts and ends: from "---" on line 1 to the
+# next "---". Later "---" lines belong to the body.
+#
+# A writing command runs these steps, in this order:
+#   fm_check   may the fields be written? (says why not, writes nothing)
+#   fm_stage   builds the complete new content of one file next to it
+#   fm_commit  renames every staged file into place
+# With several files, all are checked, then all staged, then all renamed.
+#
+# awk streams the file. mv and awk are looked up in PATH; the tests replace them
+# there to inject failures, and recognise a pass by its "fm-pass:" comment.
+# Field names are compared literally. Values travel through ENVIRON, because
+# awk -v would interpret backslashes.
+# ============================================================================
 
-    if _grep -q "^${field}:" "$file"; then
-        # Replace existing field — exit 2 if no match found, to prevent
-        # silently writing an unchanged file (defense against encoding/
-        # race issues that slip past the _grep gate).
-        TK_FIELD_VALUE="$value" awk -v field="$field" '
-            BEGIN { value = ENVIRON["TK_FIELD_VALUE"] }
-            !done && $0 ~ "^" field ":" { print field ": " value; done=1; next }
-            { print }
-            END { if (!done) exit 2 }
-        ' "$file" > "$tmp" && mv "$tmp" "$file"
-    else
-        # Insert after first --- (beginning of frontmatter)
-        TK_FIELD_VALUE="$value" awk -v field="$field" '
-            BEGIN { value = ENVIRON["TK_FIELD_VALUE"] }
-            NR==1 && /^---$/ { print; print field ": " value; done=1; next }
-            { print }
-            END { if (!done) exit 2 }
-        ' "$file" > "$tmp" && mv "$tmp" "$file"
-    fi
+# Files to delete when the process ends early, and the staged work of fm_commit.
+FM_TMPS=()
+FM_FILES=()
+FM_NEW=()
+FM_CRLF=()
+
+fm_cleanup() {
+    [[ ${#FM_TMPS[@]} -eq 0 ]] || rm -f "${FM_TMPS[@]}"
 }
+
+# yaml_field <file> <field>: print the value of a frontmatter field.
+# Returns 0 = found, 1 = no such field, 2 = the file could not be read.
+yaml_field() {
+    local rc=0
+    TK_FM_FIELD="$2" LC_ALL=C awk '
+        # fm-pass: read
+        BEGIN { prefix = ENVIRON["TK_FM_FIELD"] ":" }
+        { sub(/\r$/, "") }
+        NR == 1 { if ($0 != "---") exit; next }
+        $0 == "---" { closed = 1; exit }
+        !found && index($0, prefix) == 1 {
+            found = 1
+            value = substr($0, length(prefix) + 1)
+            sub(/^ */, "", value)
+        }
+        END {
+            if (NR == 0) exit 2
+            if (!closed || !found) exit 3
+            print value
+        }
+    ' "$1" || rc=$?
+    case "$rc" in
+        0) return 0 ;;
+        3) return 1 ;;
+        *) return 2 ;;
+    esac
+}
+
+# fm_check <file> <scalar|list> <field>...: may these fields be written?
+# Returns 1 and names ticket, field and reason if not. A "list" field must be
+# empty or in brackets.
+fm_check() {
+    local file="$1" kind="$2"
+    shift 2
+    local id fields names reasons rc=0
+    id=$(basename "$file" .md)
+    fields=$(printf '%s\n' "$@")
+    names=${fields//$'\n'/, }
+
+    if [[ -L "$file" ]]; then
+        echo "Error: cannot write '$names' on $id: the ticket file is a symlink" >&2
+        return 1
+    fi
+
+    reasons=$(TK_FM_FIELDS="$fields" TK_FM_KIND="$kind" LC_ALL=C awk '
+        # fm-pass: check
+        function key_of(line) {
+            if (!match(line, /^[A-Za-z][A-Za-z0-9_-]*[ \t]*:/)) return ""
+            line = substr(line, 1, RLENGTH - 1)
+            sub(/[ \t]+$/, "", line)
+            return line
+        }
+        BEGIN {
+            n = split(ENVIRON["TK_FM_FIELDS"], field, "\n")
+            for (i = 1; i <= n; i++) wanted[field[i]] = 1
+        }
+        { sub(/\r$/, "") }
+        NR == 1 { if ($0 != "---") exit; next }
+        $0 == "---" { closed = 1; exit }
+        $0 != "" { filled = 1 }
+        {
+            key = key_of($0)
+            if (key != "") {
+                current = ""
+                if (!(key in wanted)) next
+                if (substr($0, length(key) + 1, 1) != ":") { spaced[key] = 1; next }
+                seen[key]++
+                current = key
+                value = substr($0, length(key) + 2)
+                gsub(/^[ \t]+|[ \t]+$/, "", value)
+                if (value != "" && value !~ /^\[.*\]$/) no_list[key] = 1
+            } else if (current != "" && $0 !~ /^[ \t]*(#|$)/) {
+                multi[current] = 1
+            }
+        }
+        END {
+            if (!closed || !filled) exit 4
+            for (i = 1; i <= n; i++) {
+                f = field[i]
+                if (seen[f] > 1) why = "duplicate field in the frontmatter"
+                else if (f in spaced) why = "space before the colon in the frontmatter"
+                else if (f in multi) why = "multi-line value"
+                else if (ENVIRON["TK_FM_KIND"] == "list" && (f in no_list)) why = "the value is not a list in brackets"
+                else continue
+                print f "\t" why
+                refused = 1
+            }
+            if (refused) exit 3
+        }
+    ' "$file") || rc=$?
+
+    case "$rc" in
+        0) return 0 ;;
+        3)
+            local field reason
+            while IFS=$'\t' read -r field reason; do
+                echo "Error: cannot write '$field' on $id: $reason" >&2
+            done <<< "$reasons"
+            ;;
+        4) echo "Error: cannot write '$names' on $id: no valid frontmatter" >&2 ;;
+        *) echo "Error: cannot read $id to check '$names'" >&2 ;;
+    esac
+    return 1
+}
+
+# fm_list_value <file> <field>: like yaml_field, but a missing or empty field is
+# "[]". Returns 1 with a message only when the file could not be read.
+fm_list_value() {
+    local value rc=0
+    value=$(yaml_field "$1" "$2") || rc=$?
+    if [[ $rc -gt 1 ]]; then
+        echo "Error: cannot read '$2' of $(basename "$1" .md)" >&2
+        return 1
+    fi
+    value=${value%"${value##*[![:space:]]}"}
+    [[ -n "$value" ]] || value="[]"
+    printf '%s\n' "$value"
+}
+
+# list_without <list> <id>: the bracket list without that entry.
+list_without() {
+    local list
+    list=$(echo "$1" | sed "s/, *$2//g; s/$2, *//g; s/$2//g")
+    [[ "$list" == "[, ]" || "$list" == "[ ]" ]] && list="[]"
+    echo "$list"
+}
+
+# fm_stage <file> <field> <value> [<field> <value>...]: build the new content.
+# The result equals applying the pairs one after the other: an existing line is
+# replaced in place, a new one goes right after the opening "---", an empty value
+# removes the line. Written files end up with LF line endings throughout.
+# Nothing is staged if the pairs only remove fields that are not there.
+fm_stage() {
+    local file="$1" ops="$2"$'\n'"$3" rc=0
+    shift 3
+    while [[ $# -gt 0 ]]; do
+        ops+=$'\n'"$1"$'\n'"$2"
+        shift 2
+    done
+
+    # No .md ending: a file left behind by kill -9 never counts as a ticket.
+    local tmp="${file}.tmp.$$"
+    if [[ ${#FM_TMPS[@]} -eq 0 ]]; then
+        trap fm_cleanup EXIT
+        trap 'exit 130' INT
+        trap 'exit 143' TERM
+    fi
+    FM_TMPS+=("$tmp")
+
+    TK_FM_OPS="$ops" LC_ALL=C awk '
+        # fm-pass: write
+        function apply(    i, j, at, name, value) {
+            for (i = 1; i < n; i += 2) {
+                name = op[i]
+                value = op[i + 1]
+                at = 0
+                for (j = 1; j <= lines && !at; j++) if (index(head[j], name ":") == 1) at = j
+                if (value == "") {
+                    if (!at) continue
+                    for (j = at; j < lines; j++) head[j] = head[j + 1]
+                    lines--
+                } else if (at) {
+                    head[at] = name ": " value
+                } else {
+                    for (j = lines; j >= 1; j--) head[j + 1] = head[j]
+                    head[1] = name ": " value
+                    lines++
+                }
+                changed = 1
+            }
+        }
+        BEGIN { n = split(ENVIRON["TK_FM_OPS"], op, "\n") }
+        { if (sub(/\r$/, "")) crlf = 1 }
+        in_body { print; next }
+        NR == 1 { if ($0 != "---") exit; print; next }
+        $0 == "---" {
+            apply()
+            for (i = 1; i <= lines; i++) print head[i]
+            print
+            in_body = 1
+            next
+        }
+        { head[++lines] = $0 }
+        END {
+            if (!in_body) exit 2
+            if (!changed) exit 4
+            if (crlf) exit 3
+        }
+    ' "$file" > "$tmp" || rc=$?
+
+    case "$rc" in
+        0|3)
+            FM_FILES+=("$file")
+            FM_NEW+=("$tmp")
+            FM_CRLF+=("$rc")
+            ;;
+        4) rm -f "$tmp" ;;
+        *)
+            echo "Error: cannot write the new content of $(basename "$file" .md)" >&2
+            return 1
+            ;;
+    esac
+}
+
+# fm_commit: rename all staged files into place. A failure ends the command and
+# names the tickets on both sides; there is no rollback.
+fm_commit() {
+    local i j id changed="" unchanged=""
+    for ((i = 0; i < ${#FM_FILES[@]}; i++)); do
+        id=$(basename "${FM_FILES[$i]}" .md)
+        if ! mv -f "${FM_NEW[$i]}" "${FM_FILES[$i]}"; then
+            for ((j = i; j < ${#FM_FILES[@]}; j++)); do
+                unchanged+="${unchanged:+, }$(basename "${FM_FILES[$j]}" .md)"
+            done
+            echo "Error: cannot replace the file of $id (changed: ${changed:-none}; not changed: $unchanged)" >&2
+            return 1
+        fi
+        changed+="${changed:+, }$id"
+        [[ "${FM_CRLF[$i]}" -eq 0 ]] || echo "Note: converted the CRLF line endings of $id to LF" >&2
+    done
+    FM_TMPS=()
+}
+
+# update_yaml_field <file> <field> <value> [...]: write fields of one checked file.
+update_yaml_field() {
+    fm_stage "$@" && fm_commit
+}
+
+# fm_confirm <file> <yes|no> <field> <expected> <confirmed>: read a field back
+# from disk. An empty expectation means the field must be gone. The other two
+# arguments only complete the message: was the file changed, and which fields
+# were confirmed before this one?
+fm_confirm() {
+    local file="$1" field="$3" expected="$4" value rc=0 context
+    value=$(yaml_field "$file" "$field") || rc=$?
+    [[ $rc -eq 0 && -n "$expected" && "$value" == "$expected" ]] && return 0
+    [[ $rc -eq 1 && -z "$expected" ]] && return 0
+
+    context="the file was changed"
+    [[ "$2" == yes ]] || context="the file was not changed"
+    context+="; confirmed: ${5:-none}"
+    if [[ -n "$expected" ]]; then expected="'$expected'"; else expected="no field"; fi
+    case "$rc" in
+        0) value="read '$value'" ;;
+        1) value="read no field" ;;
+        *) value="the field could not be read back" ;;
+    esac
+    echo "Error: '$field' on $(basename "$file" .md): expected $expected, $value; $context" >&2
+    return 1
+}
+# === end of frontmatter access ==============================================
 
 # Classify and validate a proposed field update. Categories:
 #   immutable        — id, created: breaks file-name coupling or audit trail
@@ -191,8 +418,8 @@ validate_field_update() {
     local field="$1"
     local value="$2"
 
-    # Guard: field-name syntax — prevents regex-injection into update_yaml_field
-    # (field is interpolated into awk's regex "^" field ":")
+    # Guard: field-name syntax — only names that every frontmatter reader
+    # recognises as a key
     if [[ ! "$field" =~ ^[A-Za-z][A-Za-z0-9_-]*$ ]]; then
         echo "Error: invalid field name '$field' (allowed: [A-Za-z][A-Za-z0-9_-]*)" >&2
         return 1
@@ -383,7 +610,8 @@ cmd_status() {
     local file
     file=$(ticket_path "$id") || return 1
 
-    update_yaml_field "$file" "status" "$status"
+    fm_check "$file" scalar status || return 1
+    update_yaml_field "$file" status "$status" || return 1
     echo "Updated $(basename "$file" .md) -> $status"
 }
 
@@ -751,9 +979,9 @@ cmd_dep() {
     dep_file=$(ticket_path "$dep_id") || return 1
     dep_id=$(basename "$dep_file" .md)
 
-    # Get current deps
+    fm_check "$file" list deps || return 1
     local current_deps
-    current_deps=$(yaml_field "$file" "deps")
+    current_deps=$(fm_list_value "$file" deps) || return 1
 
     # Add dep if not already present
     if echo "$current_deps" | _grep -q "$dep_id"; then
@@ -761,14 +989,9 @@ cmd_dep() {
         return 0
     fi
 
-    # Update deps array
-    if [[ "$current_deps" == "[]" ]]; then
-        update_yaml_field "$file" "deps" "[$dep_id]"
-    else
-        local new_deps
-        new_deps=$(echo "$current_deps" | sed "s/\]/, $dep_id]/")
-        update_yaml_field "$file" "deps" "$new_deps"
-    fi
+    local new_deps="[$dep_id]"
+    [[ "$current_deps" == "[]" ]] || new_deps="${current_deps%]}, $dep_id]"
+    update_yaml_field "$file" deps "$new_deps" || return 1
 
     echo "Added dependency: $(basename "$file" .md) -> $dep_id"
 }
@@ -1025,21 +1248,16 @@ cmd_undep() {
     dep_file=$(ticket_path "$dep_id") || return 1
     dep_id=$(basename "$dep_file" .md)
 
+    fm_check "$file" list deps || return 1
     local current_deps
-    current_deps=$(yaml_field "$file" "deps")
+    current_deps=$(fm_list_value "$file" deps) || return 1
 
     if ! echo "$current_deps" | _grep -q "$dep_id"; then
         echo "Dependency not found"
         return 1
     fi
 
-    # Remove dep from array
-    local new_deps
-    new_deps=$(echo "$current_deps" | sed "s/, *$dep_id//g; s/$dep_id, *//g; s/$dep_id//g")
-    # Clean up empty array case
-    [[ "$new_deps" == "[]" || "$new_deps" == "[, ]" || "$new_deps" == "[ ]" ]] && new_deps="[]"
-
-    update_yaml_field "$file" "deps" "$new_deps"
+    update_yaml_field "$file" deps "$(list_without "$current_deps" "$dep_id")" || return 1
     echo "Removed dependency: $(basename "$file" .md) -/-> $dep_id"
 }
 
@@ -1049,73 +1267,46 @@ cmd_link() {
         return 1
     fi
 
-    # Resolve all ticket paths first
-    local -a ids=() files=()
+    # Resolve and check all tickets first. One file can be named twice (full and
+    # partial ID): it is written once, but the ID still counts as often as given.
+    local -a ids=() files=() unique=()
+    local arg file known seen
     for arg in "$@"; do
-        local file
         file=$(ticket_path "$arg") || return 1
         ids+=("$(basename "$file" .md)")
         files+=("$file")
+        seen=0
+        for known in ${unique[@]+"${unique[@]}"}; do
+            [[ "$known" == "$file" ]] && seen=1
+        done
+        [[ $seen -eq 1 ]] || unique+=("$file")
+    done
+    for file in "${unique[@]}"; do
+        fm_check "$file" list links || return 1
     done
 
-    # Use awk to update all files in one pass per file
-    local id_list
-    id_list=$(printf '%s\n' "${ids[@]}")
+    local count=0 i j current have items
+    for file in "${unique[@]}"; do
+        current=$(fm_list_value "$file" links) || return 1
+        items=${current#[}
+        items=${items%]}
+        items=$(echo "$items" | sed 's/, */, /g; s/^ *//; s/ *$//')
+        have=",${items// /},"
 
-    local count=0
-    for ((i=0; i<${#ids[@]}; i++)); do
-        local file="${files[$i]}"
-        local self="${ids[$i]}"
-
-        # Build list of other IDs to link
-        local others=""
-        for ((j=0; j<${#ids[@]}; j++)); do
-            [[ $i -ne $j ]] && others="$others ${ids[$j]}"
+        # Every other argument is linked from this file, in argument order.
+        for ((i = 0; i < ${#ids[@]}; i++)); do
+            [[ "${files[$i]}" == "$file" ]] || continue
+            for ((j = 0; j < ${#ids[@]}; j++)); do
+                [[ $i -ne $j && "$have" != *",${ids[$j]},"* ]] || continue
+                items+="${items:+, }${ids[$j]}"
+                have+="${ids[$j]},"
+                count=$((count + 1))
+            done
         done
 
-        # Update file with awk - add missing links
-        local result
-        result=$(awk -v self="$self" -v others="$others" '
-        BEGIN {
-            n = split(others, other_arr, " ")
-            for (i = 1; i <= n; i++) need[other_arr[i]] = 1
-        }
-        /^links:/ {
-            # Parse existing links — narrow class (no quote/space) on purpose:
-            # cmd_link only reads links it itself wrote at line 1081 (bare-CSV).
-            # External writes are blocked at validate_field_update (links case).
-            gsub(/[\[\]]/, "", $0)
-            sub(/^links: */, "", $0)
-            m = split($0, existing, ", *")
-            for (i = 1; i <= m; i++) {
-                if (existing[i] != "") {
-                    have[existing[i]] = 1
-                    delete need[existing[i]]
-                }
-            }
-
-            # Build new links array
-            out = ""
-            for (i = 1; i <= m; i++) {
-                if (existing[i] != "") {
-                    out = (out == "") ? existing[i] : out ", " existing[i]
-                }
-            }
-            for (id in need) {
-                out = (out == "") ? id : out ", " id
-                added++
-            }
-            print "links: [" out "]"
-            found = 1
-            next
-        }
-        { print }
-        END { printf "%d", added > "/dev/stderr" }
-        ' "$file" 2>&1 >"${file}.tmp")
-
-        mv "${file}.tmp" "$file"
-        ((count += result)) || true
+        [[ "[$items]" == "$current" ]] || fm_stage "$file" links "[$items]" || return 1
     done
+    fm_commit || return 1
 
     if [[ $count -eq 0 ]]; then
         echo "All links already exist"
@@ -1138,25 +1329,25 @@ cmd_unlink() {
     id=$(basename "$file" .md)
     target_id=$(basename "$target_file" .md)
 
-    local current_links
-    current_links=$(yaml_field "$file" "links" || true)
+    fm_check "$file" list links || return 1
+    [[ "$target_file" == "$file" ]] || fm_check "$target_file" list links || return 1
 
-    if [[ -z "$current_links" ]] || ! echo "$current_links" | _grep -q "$target_id"; then
+    local current_links target_links
+    current_links=$(fm_list_value "$file" links) || return 1
+    if ! echo "$current_links" | _grep -q "$target_id"; then
         echo "Link not found"
         return 1
     fi
 
     # Remove from both files
-    for pair in "$file:$target_id" "$target_file:$id"; do
-        local f="${pair%%:*}" tid="${pair#*:}"
-        local links
-        links=$(yaml_field "$f" "links" || true)
-        [[ -z "$links" ]] || ! echo "$links" | _grep -q "$tid" && continue
-        local new_links
-        new_links=$(echo "$links" | sed "s/, *$tid//g; s/$tid, *//g; s/$tid//g")
-        [[ "$new_links" == "[]" || "$new_links" == "[, ]" || "$new_links" == "[ ]" ]] && new_links="[]"
-        update_yaml_field "$f" "links" "$new_links"
-    done
+    fm_stage "$file" links "$(list_without "$current_links" "$target_id")" || return 1
+    if [[ "$target_file" != "$file" ]]; then
+        target_links=$(fm_list_value "$target_file" links) || return 1
+        if echo "$target_links" | _grep -q "$id"; then
+            fm_stage "$target_file" links "$(list_without "$target_links" "$id")" || return 1
+        fi
+    fi
+    fm_commit || return 1
 
     echo "Removed link: $id <-> $target_id"
 }
@@ -1407,6 +1598,8 @@ Commands:
   status <id> <status>     Update status (open|in_progress|closed)
   update <id> --field=value  Update YAML field(s) non-interactively
                              Arrays: --field='["a", "b"]' (JSON syntax)
+                             Empty value (--field=) removes the field
+                             Writes only the frontmatter, then reads it back
   dep <id> <dep-id>        Add dependency (id depends on dep-id)
   dep tree [--full] <id>   Show dependency tree (--full disables dedup)
   dep cycle                Find dependency cycles in open tickets
@@ -1453,8 +1646,14 @@ cmd_update() {
     local file
     file=$(ticket_path "$1") || return 1
     shift
+    local id
+    id=$(basename "$file" .md)
 
-    local updated=0
+    # Read and validate every argument before anything is written.
+    # pairs: field and value in argument order. fields/finals: each field once,
+    # with the value it must have at the end.
+    local -a pairs=() fields=() finals=()
+    local updated=0 i message
     while [[ $# -gt 0 ]]; do
         case "$1" in
             --*=*)
@@ -1466,7 +1665,18 @@ cmd_update() {
                 # Runs BEFORE JSON array handling so that "invalid field name"
                 # errors take priority over "invalid JSON" errors — specific
                 # diagnosis beats generic.
-                validate_field_update "$field" "$value" || return 1
+                message=$(validate_field_update "$field" "$value" 2>&1) || {
+                    echo "$id: $message" >&2
+                    return 1
+                }
+                if [[ "$value" == " "* ]]; then
+                    echo "Error: cannot write '$field' on $id: the value starts with a leading space, which readers drop" >&2
+                    return 1
+                fi
+                if [[ "$value" == *$'\n'* || "$value" == *$'\r'* ]]; then
+                    echo "Error: cannot write '$field' on $id: the value contains a line break" >&2
+                    return 1
+                fi
 
                 # Handle JSON array syntax -> YAML flow array
                 if [[ "$value" =~ ^\[.*\]$ ]]; then
@@ -1476,7 +1686,7 @@ cmd_update() {
                     # downstream readers misinterpret. jq is universally
                     # available on supported platforms.
                     if ! command -v jq &>/dev/null; then
-                        echo "Error: jq is required for JSON-array values (field '$field')" >&2
+                        echo "$id: Error: jq is required for JSON-array values (field '$field')" >&2
                         return 1
                     fi
                     # jq exits non-zero on invalid JSON. @json emits
@@ -1491,13 +1701,18 @@ cmd_update() {
                             .
                         end
                     ' 2>&1) || {
-                        echo "Error: invalid JSON for $field" >&2
+                        echo "$id: Error: invalid JSON for $field" >&2
                         return 1
                     }
                     value="$yaml_val"
                 fi
 
-                update_yaml_field "$file" "$field" "$value"
+                pairs+=("$field" "$value")
+                for ((i = 0; i < ${#fields[@]}; i++)); do
+                    [[ "${fields[$i]}" != "$field" ]] || break
+                done
+                fields[$i]="$field"
+                finals[$i]="$value"
                 updated=$((updated + 1))
                 shift
                 ;;
@@ -1509,12 +1724,24 @@ cmd_update() {
         esac
     done
 
-    if [[ $updated -gt 0 ]]; then
-        echo "Updated $updated field(s) on $(basename "$file" .md)"
-    else
+    if [[ $updated -eq 0 ]]; then
         echo "No fields specified" >&2
         return 1
     fi
+
+    if ! fm_check "$file" scalar "${fields[@]}" || ! update_yaml_field "$file" "${pairs[@]}"; then
+        echo "Error: $id: no field was set" >&2
+        return 1
+    fi
+
+    # Success is claimed only for what is on disk.
+    local written=yes confirmed=""
+    [[ ${#FM_FILES[@]} -gt 0 ]] || written=no
+    for ((i = 0; i < ${#fields[@]}; i++)); do
+        fm_confirm "$file" "$written" "${fields[$i]}" "${finals[$i]}" "$confirmed" || return 1
+        confirmed+="${confirmed:+, }${fields[$i]}"
+    done
+    echo "Updated $updated field(s) on $id"
 }
 
 # Main dispatch

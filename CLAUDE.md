@@ -11,7 +11,7 @@ See @README.md for usage documentation. Run `tk help` for command reference. Alw
 Key functions:
 - `generate_id()` - Creates IDs from directory name prefix + random suffix
 - `ticket_path()` - Resolves partial IDs to full file paths
-- `yaml_field()` / `update_yaml_field()` - YAML frontmatter manipulation via sed
+- Section "Frontmatter access" (`yaml_field()`, `fm_*()`, `update_yaml_field()`) - the only code that reads a field or writes the frontmatter. Writing commands go check → stage → commit; never write a ticket field any other way
 - `cmd_*()` - Command handlers
 - `cmd_ready()`, `cmd_blocked()`, `cmd_ls()` - awk-based bulk listing with sorting
 

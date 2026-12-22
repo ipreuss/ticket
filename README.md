@@ -73,6 +73,8 @@ Commands:
   status <id> <status>     Update status (open|in_progress|closed)
   update <id> --field=value  Update YAML field(s) non-interactively
                              Arrays: --field='["a", "b"]' (JSON syntax)
+                             Empty value (--field=) removes the field
+                             Writes only the frontmatter, then reads it back
   dep <id> <dep-id>        Add dependency (id depends on dep-id)
   dep tree [--full] <id>   Show dependency tree (--full disables dedup)
   dep cycle                Find dependency cycles in open tickets
