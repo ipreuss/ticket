@@ -2441,6 +2441,7 @@ Feature: Frontmatter-scoped writes
     And the injected failure should have happened
     And stderr should contain "t-1"
     And stderr should contain "cannot read"
+    And stderr should not contain "cannot write"
     And stdout should be empty
     And the output should not contain "not found"
     And the output should not contain "already exist"
@@ -2472,6 +2473,7 @@ Feature: Frontmatter-scoped writes
     And the injected failure should have happened
     And stderr should contain "t-1"
     And stderr should contain "cannot read"
+    And stderr should not contain "cannot write"
     And stdout should be empty
     And the output should not contain "not found"
     And the output should not contain "already exist"
@@ -2503,6 +2505,7 @@ Feature: Frontmatter-scoped writes
     And the injected failure should have happened
     And stderr should contain "t-1"
     And stderr should contain "cannot read"
+    And stderr should not contain "cannot write"
     And stdout should be empty
     And the output should not contain "not found"
     And the output should not contain "already exist"
@@ -2534,6 +2537,7 @@ Feature: Frontmatter-scoped writes
     And the injected failure should have happened
     And stderr should contain "t-1"
     And stderr should contain "cannot read"
+    And stderr should not contain "cannot write"
     And stdout should be empty
     And the output should not contain "not found"
     And the output should not contain "already exist"
@@ -2565,6 +2569,7 @@ Feature: Frontmatter-scoped writes
     And the injected failure should have happened
     And stderr should contain "t-2"
     And stderr should contain "cannot read"
+    And stderr should not contain "cannot write"
     And stdout should be empty
     And the output should not contain "not found"
     And the output should not contain "already exist"
