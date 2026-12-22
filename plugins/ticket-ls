@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tk-plugin: List tickets with optional filters
-# tk-plugin-version: 1.0.0
+# tk-plugin-version: 1.0.1
 set -euo pipefail
 
 status_filter="" assignee_filter="" tag_filter="" type_filter="" priority_filter=""
@@ -35,7 +35,9 @@ FNR==1 {
     id=""; status=""; title=""; deps=""; assignee=""; tags=""; type=""; priority=""; in_front=0
     prev_file=FILENAME
 }
-/^---$/ { in_front = !in_front; next }
+# The frontmatter ends at the second "---"; later ones are body text
+FNR==1 { fences = 0 }
+/^---$/ && fences < 2 { fences++; in_front = (fences == 1); next }
 in_front && /^id:/ { id = $2 }
 in_front && /^status:/ { status = $2 }
 in_front && /^assignee:/ { assignee = $2 }

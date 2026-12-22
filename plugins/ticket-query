@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # tk-plugin: Output tickets as JSON, optionally filtered with jq
-# tk-plugin-version: 1.0.0
+# tk-plugin-version: 1.0.1
 set -euo pipefail
 
 filter="${1:-}"
@@ -13,7 +13,9 @@ FNR==1 {
     field_count=0; in_front=0
     prev_file=FILENAME
 }
-/^---$/ { in_front = !in_front; next }
+# The frontmatter ends at the second "---"; later ones are body text
+FNR==1 { fences = 0 }
+/^---$/ && fences < 2 { fences++; in_front = (fences == 1); next }
 in_front && /^[a-zA-Z]/ {
     key = $1
     val = substr($0, length($1) + 3)

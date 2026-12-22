@@ -5,6 +5,7 @@
 ### Fixed
 - `update`, `status`, `start`, `close`, `reopen`, `dep`, `undep`, `link` and `unlink` write only the frontmatter. Previously they replaced the first matching line anywhere in the file, so a line such as `reason: …` in the body could swallow the value while the command reported success. They also read the current `deps`/`links` only from the frontmatter, even when the body contains a `---` line.
 - `dep`, `undep` and `link` treat a missing or empty `deps:`/`links:` line as an empty list. `dep` on such a ticket used to end without a message or to report success without writing.
+- `ready`, `blocked`, `closed`, `show`, `dep tree` and `dep cycle` stop at the end of the frontmatter. Previously a `---` line in the body reopened it, so a body line such as `status: closed` could hide an open ticket.
 - No temporary file stays behind after a refusal, an error or an interrupted command.
 - `update_yaml_field` now works on macOS/BSD (awk instead of GNU-specific sed for field insertion)
 - `update` command for non-iterated freeform array fields (e.g. `release_notes`) no longer rejects values whose items contain commas. Storage uses structural quoting via `jq @json`, which roundtrips losslessly as valid YAML 1.2 flow sequences (also valid JSON arrays). `tk query` returns the values verbatim.
@@ -36,6 +37,8 @@
 - CI scripts for publishing to Homebrew tap and AUR
 
 ### Plugins
+- ticket-ls 1.0.1: Fixed reading of field-like lines after a `---` line in the body
+- ticket-query 1.0.1: Fixed reading of field-like lines after a `---` line in the body
 - ticket-edit 1.0.0: Open ticket in $EDITOR (extracted from core)
 - ticket-ls 1.0.0: List tickets with optional filters (extracted from core); `ticket-list` symlink for alias
 - ticket-query 1.0.0: Output tickets as JSON, optionally filtered with jq (extracted from core)
