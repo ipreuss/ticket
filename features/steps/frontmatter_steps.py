@@ -55,13 +55,22 @@ def step_invalid_utf8(context, ticket_id, char):
     write_ticket(context, ticket_id, path.read_bytes().replace(char.encode(), b'\xe9'))
 
 
-@given(r'ticket file "(?P<ticket_id>[^"]+)" has a line with only a tab after "(?P<line>[^"]+)"')
-def step_tab_line(context, ticket_id, line):
-    """behave strips trailing blanks from a text block, so the tab is added here."""
+BLANKS = {'tab': b'\t', 'space': b' '}
+
+
+@given(r'ticket file "(?P<ticket_id>[^"]+)" has a line with only a (?P<blank>tab|space) after "(?P<line>[^"]+)"')
+def step_blank_line(context, ticket_id, blank, line):
+    """behave strips trailing blanks from a text block, so the line is added here."""
     content = ticket_file(context, ticket_id).read_bytes()
     old = line.encode() + b'\n'
     assert content.count(old) == 1, f'{line!r} is not there exactly once'
-    write_ticket(context, ticket_id, content.replace(old, old + b'\t\n'))
+    write_ticket(context, ticket_id, content.replace(old, old + BLANKS[blank] + b'\n'))
+
+
+@then(r'ticket file "(?P<ticket_id>[^"]+)" should have a line with only a (?P<blank>tab|space) after "(?P<line>[^"]+)"')
+def step_has_blank_line(context, ticket_id, blank, line):
+    content = ticket_file(context, ticket_id).read_bytes()
+    assert line.encode() + b'\n' + BLANKS[blank] + b'\n' in content, f'not in {content!r}'
 
 
 @then(r'ticket file "(?P<ticket_id>[^"]+)" with the byte 0xE9 for each "(?P<char>.)" should be exactly')

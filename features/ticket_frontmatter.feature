@@ -526,7 +526,7 @@ Feature: Frontmatter-scoped update
       Text
       """
 
-  Scenario: a line with only a tab does not make a field multi-line
+  Scenario Outline: a line with only blanks does not make a field multi-line
     Given ticket file "t-1" with exact content
       """
       ---
@@ -535,9 +535,15 @@ Feature: Frontmatter-scoped update
       ---
       # Title
       """
-    And ticket file "t-1" has a line with only a tab after "reason: a"
+    And ticket file "t-1" has a line with only a <blank> after "reason: a"
     When I run "ticket update t-1 --reason=b"
     Then the command should succeed
+    And ticket file "t-1" should have a line with only a <blank> after "reason: b"
+
+    Examples:
+      | blank |
+      | tab   |
+      | space |
 
   Scenario: update refuses a file with no frontmatter
     Given ticket file "t-1" with exact content
